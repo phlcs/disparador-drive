@@ -1,0 +1,2881 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MVP Disparador WhatsApp</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+      background-color: #f5f5f5;
+    }
+
+    /* Sistema de Abas */
+    .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+      border-bottom: 2px solid #ddd;
+    }
+
+    .tab-button {
+      padding: 12px 24px;
+      border: none;
+      background-color: #f0f0f0;
+      cursor: pointer;
+      font-size: 16px;
+      border-radius: 5px 5px 0 0;
+      transition: all 0.3s;
+    }
+
+    .tab-button:hover {
+      background-color: #e0e0e0;
+    }
+
+    .tab-button.active {
+      background-color: #4CAF50;
+      color: white;
+      font-weight: bold;
+    }
+
+    .tab-content {
+      display: none;
+      background-color: white;
+      padding: 20px;
+      border-radius: 5px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    /* Cards de Estatísticas */
+    .stats-container {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 15px;
+      margin-bottom: 30px;
+    }
+
+    .stat-card {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 20px;
+      border-radius: 10px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    }
+
+    .stat-card h3 {
+      margin: 0 0 10px 0;
+      font-size: 14px;
+      opacity: 0.9;
+    }
+
+    .stat-card .number {
+      font-size: 32px;
+      font-weight: bold;
+      margin: 0;
+    }
+
+    /* Tabelas */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+      background-color: white;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+
+    table th {
+      background-color: #4CAF50;
+      color: white;
+      padding: 12px;
+      text-align: left;
+      font-weight: bold;
+    }
+
+    table td {
+      padding: 12px;
+      border-bottom: 1px solid #ddd;
+    }
+
+    table tr:hover {
+      background-color: #f5f5f5;
+    }
+
+    table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .badge-success {
+      background-color: #4CAF50;
+      color: white;
+    }
+
+    .badge-warning {
+      background-color: #ff9800;
+      color: white;
+    }
+
+    .badge-danger {
+      background-color: #f44336;
+      color: white;
+    }
+
+    .badge-info {
+      background-color: #2196F3;
+      color: white;
+    }
+
+    /* Botões */
+    button {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.3s;
+    }
+
+    button:hover {
+      opacity: 0.8;
+      transform: translateY(-2px);
+    }
+
+    .btn-primary {
+      background-color: #4CAF50;
+      color: white;
+    }
+
+    .btn-secondary {
+      background-color: #2196F3;
+      color: white;
+    }
+
+    .btn-danger {
+      background-color: #f44336;
+      color: white;
+    }
+
+    .preview-imagem {
+      max-width: 300px;
+      max-height: 200px;
+      margin-top: 10px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+    }
+
+    .url-gerada {
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      background-color: #f0f0f0;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font-size: 12px;
+    }
+
+    input[type="text"], input[type="email"], textarea, select {
+      width: 100%;
+      padding: 8px;
+      margin: 5px 0 10px 0;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      box-sizing: border-box;
+    }
+
+    .section-title {
+      color: #333;
+      border-bottom: 2px solid #4CAF50;
+      padding-bottom: 10px;
+      margin-bottom: 20px;
+    }
+
+    /* Modal */
+    .modal {
+      display: none;
+      position: fixed;
+      z-index: 1000;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      overflow: auto;
+      background-color: rgba(0,0,0,0.5);
+    }
+
+    .modal-content {
+      background-color: #fefefe;
+      margin: 5% auto;
+      padding: 30px;
+      border: 1px solid #888;
+      width: 90%;
+      max-width: 600px;
+      border-radius: 10px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+
+    .close {
+      color: #aaa;
+      float: right;
+      font-size: 28px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .close:hover,
+    .close:focus {
+      color: #000;
+    }
+
+    .btn-small {
+      padding: 5px 10px;
+      font-size: 12px;
+      margin-right: 5px;
+    }
+
+    .filter-container {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    /* Header Global com Seletor de Cliente */
+    .global-header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 15px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+      margin-bottom: 20px;
+      border-radius: 8px;
+    }
+
+    .global-header h1 {
+      margin: 0;
+      font-size: 24px;
+    }
+
+    .global-header p {
+      margin: 0;
+      font-size: 14px;
+      opacity: 0.9;
+    }
+
+    .logout-container {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+    }
+
+    .user-info {
+      font-size: 13px;
+      opacity: 0.9;
+    }
+
+    .btn-logout {
+      background: rgba(255, 255, 255, 0.2);
+      color: white;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      padding: 8px 16px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.3s;
+    }
+
+    .btn-logout:hover {
+      background: rgba(255, 255, 255, 0.3);
+      transform: translateY(-1px);
+    }
+
+    .header-controls {
+      display: flex;
+      gap: 15px;
+      align-items: center;
+    }
+
+    .cliente-selector {
+      background: white;
+      color: #333;
+      padding: 8px 12px;
+      border-radius: 5px;
+      border: none;
+      font-size: 14px;
+      min-width: 200px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    .cliente-selector:hover {
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+
+    .badge-cliente-ativo {
+      background: #43e97b;
+      color: white;
+      padding: 4px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    /* Sistema de Notificações Toast */
+    .toast-container {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 10000;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .toast {
+      background: white;
+      padding: 15px 20px;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 300px;
+      max-width: 400px;
+      animation: slideIn 0.3s ease-out;
+      border-left: 4px solid #4CAF50;
+    }
+
+    .toast.success {
+      border-left-color: #4CAF50;
+    }
+
+    .toast.error {
+      border-left-color: #f44336;
+    }
+
+    .toast.warning {
+      border-left-color: #ff9800;
+    }
+
+    .toast.info {
+      border-left-color: #2196F3;
+    }
+
+    .toast-icon {
+      font-size: 24px;
+    }
+
+    .toast-content {
+      flex: 1;
+    }
+
+    .toast-title {
+      font-weight: bold;
+      margin-bottom: 4px;
+    }
+
+    .toast-message {
+      font-size: 14px;
+      color: #666;
+    }
+
+    .toast-close {
+      background: none;
+      border: none;
+      font-size: 20px;
+      cursor: pointer;
+      color: #999;
+      padding: 0;
+      width: 24px;
+      height: 24px;
+    }
+
+    .toast-close:hover {
+      color: #333;
+    }
+
+    @keyframes slideIn {
+      from {
+        transform: translateX(400px);
+        opacity: 0;
+      }
+      to {
+        transform: translateX(0);
+        opacity: 1;
+      }
+    }
+
+    @keyframes slideOut {
+      from {
+        transform: translateX(0);
+        opacity: 1;
+      }
+      to {
+        transform: translateX(400px);
+        opacity: 0;
+      }
+    }
+
+    /* Barra de progresso */
+    .progress-bar {
+      width: 100%;
+      height: 30px;
+      background-color: #f0f0f0;
+      border-radius: 15px;
+      overflow: hidden;
+      position: relative;
+      margin: 10px 0;
+      box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #4CAF50 0%, #45a049 100%);
+      border-radius: 15px;
+      transition: width 0.5s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: bold;
+      font-size: 12px;
+    }
+
+    .progress-text {
+      position: absolute;
+      width: 100%;
+      text-align: center;
+      line-height: 30px;
+      font-weight: bold;
+      color: #333;
+      font-size: 13px;
+    }
+
+    .campanha-stats {
+      display: flex;
+      gap: 15px;
+      margin: 10px 0;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+
+    .campanha-stats span {
+      background: #f5f5f5;
+      padding: 4px 10px;
+      border-radius: 12px;
+      border: 1px solid #ddd;
+    }
+
+    /* Modal de Alerta de Erro de Pagamento */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0, 0, 0, 0.7);
+      z-index: 9999;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .modal-overlay.show {
+      display: flex;
+    }
+
+    .modal-content-alert {
+      background: white;
+      padding: 30px;
+      border-radius: 10px;
+      max-width: 600px;
+      width: 90%;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+      position: relative;
+    }
+
+    .modal-content-alert.alert-danger {
+      border-top: 5px solid #f44336;
+    }
+
+    .modal-content-alert h2 {
+      margin: 0 0 15px 0;
+      color: #f44336;
+      font-size: 24px;
+    }
+
+    .modal-content-alert p {
+      margin: 10px 0;
+      line-height: 1.6;
+      color: #666;
+    }
+
+    .modal-content-alert .instrucoes {
+      background: #fff3e0;
+      padding: 15px;
+      border-radius: 5px;
+      margin: 15px 0;
+      border-left: 4px solid #ff9800;
+    }
+
+    .modal-content-alert .instrucoes h3 {
+      margin: 0 0 10px 0;
+      color: #ff9800;
+      font-size: 16px;
+    }
+
+    .modal-content-alert .instrucoes ol {
+      margin: 10px 0 0 20px;
+      padding: 0;
+    }
+
+    .modal-content-alert .instrucoes li {
+      margin: 5px 0;
+      color: #555;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 20px;
+    }
+  </style>
+  <!-- Biblioteca para geração de Excel -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <!-- Container de Toasts -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Modal de Alerta de Erro de Pagamento -->
+  <div class="modal-overlay" id="modalErroPagamento">
+    <div class="modal-content-alert alert-danger">
+      <h2>🚨 Fila Pausada Automaticamente</h2>
+      <p><strong>Motivo:</strong> <span id="motivoPausa">Erro de pagamento detectado na Meta</span></p>
+      <p>Os disparos foram pausados para evitar desperdício de tentativas e custos adicionais.</p>
+
+      <div class="instrucoes">
+        <h3>⚠️ O que fazer:</h3>
+        <ol>
+          <li>Verifique o status do pagamento no Meta Business Manager</li>
+          <li>Resolva o problema com o cartão de crédito ou limite de gastos</li>
+          <li>Aguarde a confirmação de que o problema foi resolvido</li>
+          <li>Clique em "Retomar Disparos" abaixo quando estiver tudo certo</li>
+        </ol>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="fecharModalErroPagamento()">Fechar</button>
+        <button class="btn-primary" onclick="retomarFilaModal()">Retomar Disparos</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header Global -->
+  <div class="global-header">
+    <div>
+      <h1>📱 MVP Disparador WhatsApp</h1>
+      <p>Painel de Controle e Gestão</p>
+    </div>
+    <div class="logout-container">
+      <span class="user-info" id="userInfo">👤 Usuário</span>
+      <button class="btn-logout" onclick="logout()">🚪 Sair</button>
+    </div>
+  </div>
+
+  <!-- Sistema de Abas -->
+  <div class="tabs">
+    <button class="tab-button active" onclick="abrirAba('visualizar')">📊 Visualizar Dados</button>
+    <button class="tab-button" onclick="abrirAba('disparar')">🚀 Disparar Campanha</button>
+    <button class="tab-button" onclick="abrirAba('clientes')">👥 Gerenciar Clientes</button>
+    <button class="tab-button" onclick="abrirAba('relatorios')">📥 Relatórios</button>
+    <button class="tab-button" onclick="abrirAba('priorizacao')">🎯 Sistema de Priorização</button>
+  </div>
+
+  <!-- ABA 1: VISUALIZAR DADOS -->
+  <div id="visualizar" class="tab-content active">
+    <h2 class="section-title">📊 Visão Geral do Sistema</h2>
+
+    <!-- Filtro por Cliente -->
+    <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 20px;">
+      <label style="font-weight: bold; margin-right: 10px;">🔍 Filtrar por Cliente:</label>
+      <select id="filtroCliente" onchange="aplicarFiltroCliente()" style="width: auto; min-width: 250px;">
+        <option value="">📊 Todos os Clientes</option>
+      </select>
+      <button class="btn-secondary" onclick="limparFiltroCliente()" style="margin-left: 10px;">🔄 Limpar Filtro</button>
+    </div>
+
+    <!-- Cards de Estatísticas -->
+    <div class="stats-container" id="stats-container">
+      <div class="stat-card">
+        <h3>Total de Clientes</h3>
+        <p class="number" id="stat-clientes">0</p>
+      </div>
+      <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+        <h3>Campanhas Realizadas</h3>
+        <p class="number" id="stat-campanhas">0</p>
+      </div>
+      <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+        <h3>Mensagens Enviadas</h3>
+        <p class="number" id="stat-mensagens">0</p>
+      </div>
+      <div class="stat-card" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">
+        <h3>Taxa de Resposta</h3>
+        <p class="number" id="stat-taxa">0%</p>
+      </div>
+    </div>
+
+    <!-- Tabela de Clientes -->
+    <h3 class="section-title">👥 Clientes Cadastrados</h3>
+    <button class="btn-secondary" onclick="carregarDadosVisualizacao()">🔄 Atualizar Dados</button>
+    <div id="tabela-clientes-container"></div>
+
+    <!-- Tabela de Campanhas -->
+    <h3 class="section-title" style="margin-top: 40px;">📨 Histórico de Campanhas</h3>
+    <div id="tabela-campanhas-container"></div>
+  </div>
+
+  <!-- ABA 2: DISPARAR CAMPANHA -->
+  <div id="disparar" class="tab-content">
+    <h2 class="section-title">🚀 Nova Campanha</h2>
+
+    <!-- SEÇÃO 1: UPLOAD CSV -->
+  <div id="upload-section">
+    <h2>1. Upload CSV</h2>
+    <input type="file" id="csvFile" accept=".csv">
+    <button onclick="uploadCSV()">Carregar CSV</button>
+    <div id="upload-result"></div>
+  </div>
+
+  <hr>
+
+  <!-- SEÇÃO 2: UPLOAD DE MÍDIA (OPCIONAL) -->
+  <div id="upload-midia-section">
+    <h2>2. Upload de Mídia (Opcional)</h2>
+    <p>Se o template tiver header de imagem ou documento, faça upload aqui:</p>
+    
+    <input type="file" id="arquivoMidia" accept="image/*,application/pdf">
+    <button onclick="uploadMidia()">Upload Arquivo</button>
+    
+    <div id="upload-midia-result"></div>
+    
+    <!-- Campo oculto que armazena a URL -->
+    <input type="hidden" id="urlMidiaGerada">
+    <input type="hidden" id="tipoMidiaGerada">
+  </div>
+
+  <hr>
+
+  <!-- SEÇÃO 3: CONFIGURAÇÃO -->
+<div id="config-section">
+  <h2>3. Configuração da Campanha</h2>
+
+  <!-- NOVO: Seleção de cliente -->
+  <div style="background: #f0f8ff; padding: 15px; border-radius: 5px; margin-bottom: 20px;">
+    <h3>Selecionar Cliente</h3>
+
+    <label>Cliente:</label>
+    <select id="clienteSelect" onchange="carregarDadosCliente()">
+      <option value="">-- Selecione um cliente --</option>
+    </select>
+
+    <button onclick="abrirAba('clientes')" style="margin-left: 10px;">+ Gerenciar Clientes</button>
+  </div>
+  
+  <label>Nome da Campanha:</label>
+  <input type="text" id="nomeCampanha" placeholder="Ex: Reativação Black Friday">
+  <br><br>
+
+  <label>Nome do Template:</label>
+  <input type="text" id="nomeTemplate" placeholder="Ex: reativacao_cliente">
+  <br><br>
+
+  <label>Idioma do Template:</label>
+  <input type="text" id="idiomaTemplate" value="pt_BR" placeholder="pt_BR">
+  <br><br>
+
+  <label>Variáveis do Template (separadas por vírgula):</label>
+  <input type="text" id="variaveisTemplate" placeholder="Ex: nome,produto">
+  <br><br>
+
+  <label>Botões do Template (opcional):</label>
+  <p style="font-size: 12px; color: #666; margin: 4px 0 8px;">
+    Configure botões dinâmicos do template. A coluna do CSV fornece o valor para cada botão.
+  </p>
+  <div id="botoesContainer"></div>
+  <button type="button" onclick="adicionarBotao()" style="margin-top: 5px; padding: 6px 14px; font-size: 13px; background: #2196F3; color: white; border: none; border-radius: 4px; cursor: pointer;">+ Adicionar Botão</button>
+  <br><br>
+
+  <h3>Credenciais (preenchidas automaticamente)</h3>
+
+  <label>
+    <input type="checkbox" id="modoTeste">
+    Modo Teste (não envia WhatsApp)
+  </label>
+</div>
+
+  <hr>
+
+  <!-- SEÇÃO 4: DISPARO -->
+  <div id="disparo-section">
+    <h2>4. Disparar</h2>
+    <button class="btn-primary" onclick="disparar()">DISPARAR CAMPANHA</button>
+    <div id="disparo-result"></div>
+  </div>
+</div>
+
+  <!-- ABA 3: GERENCIAR CLIENTES -->
+  <div id="clientes" class="tab-content">
+    <h2 class="section-title">👥 Gerenciar Clientes</h2>
+
+    <!-- Formulário de Novo Cliente -->
+    <div style="background: #f0f8ff; padding: 20px; border-radius: 8px; margin-bottom: 30px;">
+      <h3>➕ Cadastrar Novo Cliente</h3>
+
+      <label>Nome do Cliente: *</label>
+      <input type="text" id="novoClienteNome" placeholder="Ex: Franquia Nike Centro">
+
+      <label>Phone Number ID: *</label>
+      <input type="text" id="novoClientePhoneId" placeholder="Phone Number ID do WhatsApp Business">
+
+      <label>Token (opcional):</label>
+      <input type="text" id="novoClienteToken" placeholder="Token específico do cliente (deixe vazio para usar padrão)">
+
+      <label>Email (opcional):</label>
+      <input type="email" id="novoClienteEmail" placeholder="contato@cliente.com">
+
+      <label>Contato da Loja: *</label>
+      <input type="text" id="novoClienteContatoLoja" placeholder="Ex: (11) 98765-4321 ou https://wa.me/5511987654321" required>
+      <p style="font-size: 0.9em; color: #666; margin-top: -10px; margin-bottom: 15px;">
+        ℹ️ Este contato será enviado automaticamente quando clientes responderem às mensagens
+      </p>
+
+      <label>Observações (opcional):</label>
+      <textarea id="novoClienteObs" rows="3" placeholder="Informações adicionais sobre o cliente"></textarea>
+
+      <button class="btn-primary" onclick="cadastrarCliente()">💾 Salvar Cliente</button>
+      <button class="btn-secondary" onclick="limparFormCliente()">🔄 Limpar Formulário</button>
+    </div>
+
+    <!-- Lista de Clientes Existentes -->
+    <h3 class="section-title">📋 Clientes Cadastrados</h3>
+
+    <!-- Filtro de Status -->
+    <div class="filter-container">
+      <label style="font-weight: bold;">🔍 Filtrar por Status:</label>
+      <select id="filtroStatus" onchange="aplicarFiltroStatus()" style="width: auto; min-width: 200px;">
+        <option value="ativos">✅ Ativos</option>
+        <option value="todos">📊 Todos</option>
+        <option value="inativos">❌ Inativos</option>
+      </select>
+      <button class="btn-secondary" onclick="carregarListaClientesCompleta()">🔄 Atualizar Lista</button>
+    </div>
+
+    <div id="lista-clientes-completa"></div>
+  </div>
+
+  <!-- Modal de Edição -->
+  <div id="modalEditarCliente" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="fecharModalEditar()">&times;</span>
+      <h2>✏️ Editar Cliente</h2>
+
+      <input type="hidden" id="editClienteId">
+
+      <label>Nome do Cliente: *</label>
+      <input type="text" id="editClienteNome">
+
+      <label>Phone Number ID: *</label>
+      <input type="text" id="editClientePhoneId">
+
+      <label>WABA ID:</label>
+      <input type="text" id="editClienteWabaId" placeholder="WhatsApp Business Account ID" readonly style="background: #f5f5f5;">
+
+      <label>Token (opcional):</label>
+      <input type="text" id="editClienteToken">
+
+      <label>Email (opcional):</label>
+      <input type="email" id="editClienteEmail">
+
+      <label>Contato da Loja: *</label>
+      <input type="text" id="editClienteContatoLoja" placeholder="Ex: (11) 98765-4321" required>
+
+      <label>Observações (opcional):</label>
+      <textarea id="editClienteObs" rows="3"></textarea>
+
+      <label>Status:</label>
+      <select id="editClienteAtivo">
+        <option value="1">✅ Ativo</option>
+        <option value="0">❌ Inativo</option>
+      </select>
+      <br><br>
+
+      <button class="btn-primary" onclick="salvarEdicaoCliente()">💾 Salvar Alterações</button>
+      <button class="btn-secondary" onclick="fecharModalEditar()">❌ Cancelar</button>
+    </div>
+  </div>
+
+  <!-- ABA 4: RELATÓRIOS -->
+  <div id="relatorios" class="tab-content">
+    <h2 class="section-title">📥 Relatórios de Campanhas</h2>
+
+    <div style="background: #f0f8ff; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+      <h3>Gerar Relatório Excel</h3>
+
+      <!-- Seleção de Cliente -->
+      <div style="margin-bottom: 15px;">
+        <label style="font-weight: bold;">Cliente:</label>
+        <select id="relatorio-cliente" style="width: 100%; padding: 8px; margin-top: 5px;">
+          <option value="">Selecione um cliente...</option>
+        </select>
+      </div>
+
+      <!-- Tipo de Relatório -->
+      <div style="margin-bottom: 15px;">
+        <label style="font-weight: bold;">Tipo de Relatório:</label><br>
+        <label style="margin-right: 20px;">
+          <input type="radio" name="tipoRelatorio" value="sintetico" checked>
+          📊 Sintético (indexado por campanhas)
+        </label>
+        <label>
+          <input type="radio" name="tipoRelatorio" value="analitico">
+          📋 Analítico (mensagem por mensagem)
+        </label>
+      </div>
+
+      <!-- Filtrar Por -->
+      <div style="margin-bottom: 15px;">
+        <label style="font-weight: bold;">Filtrar por:</label><br>
+        <label style="margin-right: 20px;">
+          <input type="radio" name="filtrarPor" value="periodo" checked onchange="atualizarFiltroRelatorio()">
+          📅 Período (dias)
+        </label>
+        <label>
+          <input type="radio" name="filtrarPor" value="campanhas" onchange="atualizarFiltroRelatorio()">
+          📋 Campanhas específicas
+        </label>
+      </div>
+
+      <!-- Filtro de Período -->
+      <div id="filtro-periodo" style="margin-bottom: 15px;">
+        <label style="font-weight: bold;">Últimos quantos dias?</label>
+        <input type="number" id="dias-periodo" value="30" min="1" max="365" style="width: 100px; padding: 5px; margin-left: 10px;">
+      </div>
+
+      <!-- Filtro de Campanhas -->
+      <div id="filtro-campanhas" style="margin-bottom: 15px; display: none;">
+        <label style="font-weight: bold;">Selecione as campanhas:</label>
+        <div id="lista-campanhas-relatorio" style="max-height: 200px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; margin-top: 5px; background: white;">
+          <p style="color: #999;">Selecione um cliente primeiro...</p>
+        </div>
+      </div>
+
+      <!-- Botão Gerar -->
+      <button class="btn-primary" onclick="gerarRelatorio()" style="width: 100%; padding: 12px; font-size: 16px;">
+        📥 Gerar e Baixar Excel
+      </button>
+    </div>
+
+    <!-- Informações sobre relatórios -->
+    <div style="background: #f9f9f9; padding: 15px; border-radius: 8px; border-left: 4px solid #4CAF50;">
+      <h4 style="margin-top: 0;">ℹ️ Sobre os Relatórios</h4>
+      <p><strong>Sintético:</strong> Resumo agregado por campanha (disparados, entregues, lidos, respondidos)</p>
+      <p><strong>Analítico:</strong> Detalhamento de cada mensagem enviada (uma linha por disparo)</p>
+      <p><strong>Atualização:</strong> Os dados são atualizados automaticamente conforme os webhooks recebem notificações da Meta (entrega, leitura, resposta)</p>
+    </div>
+  </div>
+
+  <!-- ABA 5: PRIORIZAÇÃO DE LEADS (INFOPRODUTOS) -->
+  <div id="priorizacao" class="tab-content">
+    <h2 class="section-title">🎯 Sistema de Priorização</h2>
+
+    <!-- Etapa 1: Upload -->
+    <div style="background: #f0f8ff; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+      <h3>Etapa 1: Upload do Arquivo</h3>
+      <p style="color: #666;">Faça upload de um arquivo Excel ou CSV com os dados dos leads.
+        <br><small>Colunas obrigatórias: <strong>nome, telefone, data_captura</strong>.
+        Opcionais: email, tags, engajamento, data_ultima_acao, origem, produto.</small></p>
+
+      <div style="margin-bottom: 15px;">
+        <a href="#" onclick="baixarModeloPlanilha(); return false;" style="color: #4CAF50; font-weight: bold; text-decoration: underline; cursor: pointer;">
+          📄 Baixar modelo de planilha
+        </a>
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="font-weight: bold;">Nome da Priorização:</label>
+        <input type="text" id="priorizacao-nome" placeholder="Ex: Campanha Maio 2026" style="width: 100%; padding: 8px; margin-top: 5px;">
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="font-weight: bold;">Arquivo (Excel ou CSV):</label>
+        <input type="file" id="priorizacao-arquivo" accept=".xlsx,.xls,.csv" style="width: 100%; padding: 8px; margin-top: 5px;">
+      </div>
+
+      <button class="btn-primary" onclick="uploadPriorizacao()" style="width: 100%; padding: 12px; font-size: 16px;">
+        📤 Fazer Upload
+      </button>
+
+      <div id="resultado-upload" style="margin-top: 20px;"></div>
+    </div>
+
+    <!-- Etapa 1.5: Mapeamento de Tags -->
+    <div id="etapa-tags" style="background: #e8eaf6; padding: 20px; border-radius: 8px; margin-bottom: 20px; display: none;">
+      <h3>🏷️ Etapa 2: Mapear Tags de Intenção</h3>
+      <p style="color: #666;">Classifique cada tag encontrada no arquivo por nível de intenção de compra.
+        Tags não mapeadas serão tratadas como "Só captura" (menor intenção).</p>
+
+      <div id="tags-mapping-container" style="margin: 15px 0;"></div>
+
+      <div style="display: flex; gap: 10px; margin-top: 15px;">
+        <button class="btn-primary" onclick="salvarMapeamentoTags()" style="flex: 1; padding: 12px; font-size: 16px;">
+          💾 Salvar Mapeamento
+        </button>
+        <button class="btn-secondary" onclick="pularMapeamento()" style="padding: 12px; font-size: 14px;">
+          Pular (usar padrão)
+        </button>
+      </div>
+
+      <div id="resultado-tags" style="margin-top: 20px;"></div>
+    </div>
+
+    <!-- Etapa 2/3: Aplicar Filtros -->
+    <div id="etapa-filtros" style="background: #fff3cd; padding: 20px; border-radius: 8px; margin-bottom: 20px; display: none;">
+      <h3>Etapa 3: Aplicar Filtros de Elegibilidade</h3>
+      <p style="color: #666;">Verificar telefone válido, opt-out, leads muito frios e deduplicar por telefone.</p>
+
+      <button class="btn-primary" onclick="aplicarFiltros()" style="width: 100%; padding: 12px; font-size: 16px;">
+        🔍 Aplicar Filtros
+      </button>
+
+      <div id="resultado-filtros" style="margin-top: 20px;"></div>
+    </div>
+
+    <!-- Etapa 3/4: Calcular Scores -->
+    <div id="etapa-scores" style="background: #d4edda; padding: 20px; border-radius: 8px; margin-bottom: 20px; display: none;">
+      <h3>Etapa 4: Calcular Scores</h3>
+      <p style="color: #666;">Calcular scores de intenção, engajamento e recência para priorizar leads.</p>
+
+      <button class="btn-primary" onclick="calcularScores()" style="width: 100%; padding: 12px; font-size: 16px;">
+        🎯 Calcular Scores
+      </button>
+
+      <div id="resultado-scores" style="margin-top: 20px;"></div>
+    </div>
+
+    <!-- Histórico de Priorizações -->
+    <div style="background: #f9f9f9; padding: 20px; border-radius: 8px; margin-top: 30px;">
+      <h3>📜 Histórico de Priorizações</h3>
+      <div id="lista-priorizacoes"></div>
+      <button class="btn-secondary" onclick="carregarHistoricoPriorizacoes()">🔄 Atualizar Histórico</button>
+    </div>
+
+    <!-- Informações sobre o modelo -->
+    <div style="background: #e7f3ff; padding: 15px; border-radius: 8px; border-left: 4px solid #2196F3; margin-top: 20px;">
+      <h4 style="margin-top: 0;">ℹ️ Sobre o Modelo de Priorização</h4>
+      <p><strong>Critérios de Elegibilidade:</strong></p>
+      <ul>
+        <li>Telefone válido (obrigatório para disparo WhatsApp)</li>
+        <li>Sem opt-out ativo</li>
+        <li>Lead não muito frio (>12 meses sem ação e sem engajamento = excluído)</li>
+        <li>Deduplicação por telefone (mantém o melhor registro)</li>
+      </ul>
+      <p><strong>Score = (0.40 × Intenção) + (0.30 × Engajamento) + (0.30 × Recência)</strong></p>
+      <ul>
+        <li><strong>Intenção (40%):</strong> Baseada nas tags do lead (checkout=1.0, boleto=0.8, página vendas=0.4, captura=0.1)</li>
+        <li><strong>Engajamento (30%):</strong> Score 0-100 do Hotmart Send (70-100=1.0, 40-69=0.6, 10-39=0.3, 0-9=0.0)</li>
+        <li><strong>Recência (30%):</strong> Dias desde última atividade (0-30d=1.0, 31-90d=0.7, 91-180d=0.4, 181-365d=0.2, >365d=0.0)</li>
+      </ul>
+      <p><strong>Prioridades:</strong> Alta (≥0.70) | Média (0.40-0.70) | Baixa (<0.40)</p>
+      <p><small>O modelo adapta pesos automaticamente quando faltam dados (ex: sem tags → usa só engajamento e recência).</small></p>
+    </div>
+  </div>
+
+  <script>
+    // ========== SISTEMA DE AUTENTICAÇÃO ==========
+    // Verificar se está logado
+    function checkAuth() {
+      const session = JSON.parse(localStorage.getItem('adminSession') || 'null');
+
+      if (!session || !session.token) {
+        window.location.href = '/login.html';
+        return null;
+      }
+
+      // Verificar se expirou
+      if (session.expiresAt && session.expiresAt < Date.now()) {
+        localStorage.removeItem('adminSession');
+        alert('Sessão expirada. Faça login novamente.');
+        window.location.href = '/login.html';
+        return null;
+      }
+
+      return session;
+    }
+
+    // Pegar token da sessão
+    function getAuthToken() {
+      const session = checkAuth();
+      return session ? session.token : null;
+    }
+
+    // Função auxiliar para fazer requisições autenticadas
+    async function fetchWithAuth(url, options = {}) {
+      const token = getAuthToken();
+      if (!token) {
+        throw new Error('Token não encontrado');
+      }
+
+      // Adicionar token ao header
+      const headers = {
+        ...options.headers,
+        'Authorization': `Bearer ${token}`
+      };
+
+      // Se tiver body e não for FormData, adicionar Content-Type
+      if (options.body && !(options.body instanceof FormData)) {
+        headers['Content-Type'] = 'application/json';
+      }
+
+      const response = await fetch(url, {
+        ...options,
+        headers
+      });
+
+      // Se receber 401, redirecionar para login
+      if (response.status === 401) {
+        localStorage.removeItem('adminSession');
+        alert('Sessão expirada. Faça login novamente.');
+        window.location.href = '/login.html';
+        throw new Error('Não autorizado');
+      }
+
+      return response;
+    }
+
+    // Função de logout
+    async function logout() {
+      if (!confirm('Deseja realmente sair?')) {
+        return;
+      }
+
+      try {
+        // Chamar endpoint de logout
+        await fetchWithAuth('/logout', { method: 'POST' });
+      } catch (error) {
+        console.error('Erro ao fazer logout:', error);
+      } finally {
+        // Remover sessão e redirecionar
+        localStorage.removeItem('adminSession');
+        window.location.href = '/login.html';
+      }
+    }
+
+    // Verificar autenticação ao carregar a página
+    const currentSession = checkAuth();
+    if (currentSession && currentSession.username) {
+      document.getElementById('userInfo').textContent = `👤 ${currentSession.username}`;
+    }
+
+    // Variáveis globais
+    let mensagensCarregadas = [];
+    let urlMidia = null;
+    let tipoMidia = null;
+
+    // Variável global para cliente selecionado
+let clienteSelecionado = null;
+
+// Variáveis globais para filtro
+let todosClientes = [];
+let todasCampanhas = [];
+let clienteFiltrado = null;
+
+// ========== SISTEMA DE TOAST (NOTIFICAÇÕES) ==========
+function mostrarToast(tipo, titulo, mensagem) {
+  const container = document.getElementById('toast-container');
+
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${tipo}`;
+
+  const icons = {
+    success: '✅',
+    error: '❌',
+    warning: '⚠️',
+    info: 'ℹ️'
+  };
+
+  const colors = {
+    success: '#4CAF50',
+    error: '#f44336',
+    warning: '#ff9800',
+    info: '#2196F3'
+  };
+
+  toast.style.borderLeftColor = colors[tipo] || colors.info;
+
+  toast.innerHTML = `
+    <div style="font-size: 24px;">${icons[tipo] || icons.info}</div>
+    <div style="flex: 1;">
+      <div style="font-weight: 600; margin-bottom: 4px;">${titulo}</div>
+      <div style="font-size: 13px; opacity: 0.9;">${mensagem}</div>
+    </div>
+    <button onclick="this.parentElement.remove()" style="background: none; border: none; font-size: 20px; cursor: pointer; opacity: 0.5; padding: 0 5px;">×</button>
+  `;
+
+  container.appendChild(toast);
+
+  // Auto-remover após 5 segundos
+  setTimeout(() => {
+    toast.style.animation = 'slideOut 0.3s ease-in';
+    setTimeout(() => toast.remove(), 300);
+  }, 5000);
+}
+
+// ========== SELETOR DE CLIENTE GLOBAL ==========
+async function carregarClientesGlobal() {
+  try {
+    const response = await fetchWithAuth('/clientes');
+    const data = await response.json();
+
+    const select = document.getElementById('clienteGlobalSelector');
+    select.innerHTML = '<option value="">📊 Todos os Clientes</option>';
+
+    // O endpoint retorna { total: ..., clientes: [...] }
+    const clientes = data.clientes || [];
+
+    clientes.forEach(cliente => {
+      const option = document.createElement('option');
+      option.value = cliente.id;
+      option.textContent = `${cliente.nome}`;
+      select.appendChild(option);
+    });
+
+    // Restaurar cliente selecionado do localStorage
+    const clienteSalvo = localStorage.getItem('clienteGlobalSelecionado');
+    if (clienteSalvo) {
+      select.value = clienteSalvo;
+      mudarClienteGlobal();
+    }
+  } catch (error) {
+    console.error('Erro ao carregar clientes:', error);
+    mostrarToast('error', 'Erro', 'Não foi possível carregar lista de clientes');
+  }
+}
+
+function mudarClienteGlobal() {
+  const select = document.getElementById('clienteGlobalSelector');
+  const clienteId = select.value;
+
+  // Salvar no localStorage
+  if (clienteId) {
+    localStorage.setItem('clienteGlobalSelecionado', clienteId);
+  } else {
+    localStorage.removeItem('clienteGlobalSelecionado');
+  }
+
+  // Atualizar variável global
+  window.clienteGlobalSelecionado = clienteId || null;
+
+  // Atualizar seletores de clientes em todas as abas
+  const seletoresCliente = document.querySelectorAll('select[id*="cliente"], select[name*="cliente"]');
+  seletoresCliente.forEach(seletor => {
+    if (clienteId && seletor.id !== 'clienteGlobalSelector') {
+      seletor.value = clienteId;
+      seletor.disabled = true;
+      seletor.style.opacity = '0.6';
+    } else if (seletor.id !== 'clienteGlobalSelector') {
+      seletor.disabled = false;
+      seletor.style.opacity = '1';
+    }
+  });
+
+  // Recarregar dados da aba ativa se necessário
+  const abaAtiva = document.querySelector('.tab-content.active');
+  if (abaAtiva) {
+    const abaId = abaAtiva.id;
+    if (abaId === 'visualizar') {
+      carregarDadosVisualizacao();
+    } else if (abaId === 'priorizacao') {
+      carregarPriorizacoes();
+    } else if (abaId === 'relatorios') {
+      carregarClientesRelatorio();
+    }
+  }
+
+  const nomeCliente = select.options[select.selectedIndex].text;
+  if (clienteId) {
+    mostrarToast('info', 'Cliente Selecionado', `Agora visualizando dados de: ${nomeCliente}`);
+  } else {
+    mostrarToast('info', 'Visualização Geral', 'Mostrando dados de todos os clientes');
+  }
+}
+
+// ========== INTEGRAÇÃO PRIORIZAÇÃO → DISPARO ==========
+function criarCampanhaComBase(priorizacaoId, nomeBase) {
+  // Armazenar ID da priorização para usar na aba de disparo
+  localStorage.setItem('priorizacaoParaDisparo', priorizacaoId);
+  localStorage.setItem('nomeBaseDisparo', nomeBase);
+
+  // Mudar para aba de disparo
+  const botaoDisparo = Array.from(document.querySelectorAll('.tab-button'))
+    .find(btn => btn.textContent.includes('Disparar'));
+
+  if (botaoDisparo) {
+    botaoDisparo.click();
+    mostrarToast('success', 'Base Carregada', `A base "${nomeBase}" está pronta para disparo!`);
+
+    // Preencher automaticamente o nome da campanha
+    setTimeout(() => {
+      const inputNomeCampanha = document.querySelector('input[placeholder*="campanha"]');
+      if (inputNomeCampanha) {
+        inputNomeCampanha.value = `Campanha - ${nomeBase}`;
+        inputNomeCampanha.focus();
+      }
+    }, 300);
+  }
+}
+
+// ========== SISTEMA DE ABAS ==========
+function abrirAba(nomeAba) {
+  // Ocultar todas as abas
+  const todasAbas = document.querySelectorAll('.tab-content');
+  todasAbas.forEach(aba => aba.classList.remove('active'));
+
+  // Desativar todos os botões
+  const todosBotoes = document.querySelectorAll('.tab-button');
+  todosBotoes.forEach(botao => botao.classList.remove('active'));
+
+  // Ativar a aba selecionada
+  document.getElementById(nomeAba).classList.add('active');
+
+  // Ativar o botão correspondente
+  event.target.classList.add('active');
+
+  // Se abrir aba de visualizar, carregar dados
+  if (nomeAba === 'visualizar') {
+    carregarDadosVisualizacao();
+  }
+
+  // Se abrir aba de clientes, carregar lista completa
+  if (nomeAba === 'clientes') {
+    carregarListaClientesCompleta();
+  }
+
+  // Se abrir aba de relatórios, carregar clientes
+  if (nomeAba === 'relatorios') {
+    carregarClientesRelatorio();
+  }
+}
+
+// ========== VISUALIZAÇÃO DE DADOS ==========
+async function carregarDadosVisualizacao() {
+  try {
+    // Carregar estatísticas gerais
+    const resClientes = await fetchWithAuth('/clientes');
+    const dataClientes = await resClientes.json();
+
+    const resCampanhas = await fetchWithAuth('/campanhas');
+    const dataCampanhas = await resCampanhas.json();
+
+    // Salvar dados globalmente para filtro
+    todosClientes = dataClientes.clientes;
+    todasCampanhas = dataCampanhas.campanhas;
+
+    // Atualizar dropdown de filtro
+    atualizarDropdownFiltro();
+
+    // Aplicar filtro se houver cliente selecionado
+    aplicarFiltroCliente();
+
+  } catch (error) {
+    console.error('Erro ao carregar dados:', error);
+  }
+}
+
+function atualizarDropdownFiltro() {
+  const select = document.getElementById('filtroCliente');
+  select.innerHTML = '<option value="">📊 Todos os Clientes</option>';
+
+  todosClientes.forEach(cliente => {
+    const option = document.createElement('option');
+    option.value = cliente.id;
+    option.textContent = cliente.nome;
+    select.appendChild(option);
+  });
+}
+
+function aplicarFiltroCliente() {
+  const filtroClienteId = document.getElementById('filtroCliente').value;
+
+  let clientesFiltrados = todosClientes;
+  let campanhasFiltradas = todasCampanhas;
+
+  if (filtroClienteId) {
+    // Filtrar por cliente específico
+    const clienteId = parseInt(filtroClienteId);
+    clienteFiltrado = todosClientes.find(c => c.id === clienteId);
+    clientesFiltrados = [clienteFiltrado];
+    campanhasFiltradas = todasCampanhas.filter(c => c.cliente_id === clienteId);
+  } else {
+    clienteFiltrado = null;
+  }
+
+  // Calcular estatísticas
+  const totalClientes = clientesFiltrados.length;
+  const totalCampanhas = campanhasFiltradas.length;
+
+  let totalMensagens = 0;
+  let totalRespostas = 0;
+
+  campanhasFiltradas.forEach(c => {
+    totalMensagens += c.total_mensagens || 0;
+    totalRespostas += c.respondidos || 0;
+  });
+
+  const taxaResposta = totalMensagens > 0 ? ((totalRespostas / totalMensagens) * 100).toFixed(1) : '0';
+
+  // Atualizar cards
+  document.getElementById('stat-clientes').textContent = totalClientes;
+  document.getElementById('stat-campanhas').textContent = totalCampanhas;
+  document.getElementById('stat-mensagens').textContent = totalMensagens;
+  document.getElementById('stat-taxa').textContent = taxaResposta + '%';
+
+  // Renderizar tabelas
+  renderizarTabelaClientes(clientesFiltrados);
+  renderizarTabelaCampanhas(campanhasFiltradas);
+}
+
+function limparFiltroCliente() {
+  document.getElementById('filtroCliente').value = '';
+  aplicarFiltroCliente();
+}
+
+function renderizarTabelaClientes(clientes) {
+  const container = document.getElementById('tabela-clientes-container');
+
+  if (clientes.length === 0) {
+    container.innerHTML = '<p style="color: #999; text-align: center; padding: 20px;">Nenhum cliente cadastrado ainda.</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr>';
+  html += '<th>ID</th>';
+  html += '<th>Nome</th>';
+  html += '<th>Phone Number ID</th>';
+  html += '<th>Email</th>';
+  html += '<th>Status</th>';
+  html += '<th>Cadastro</th>';
+  html += '</tr></thead><tbody>';
+
+  clientes.forEach(cliente => {
+    html += '<tr>';
+    html += `<td>${cliente.id}</td>`;
+    html += `<td><strong>${cliente.nome}</strong></td>`;
+    html += `<td>${cliente.phone_number_id}</td>`;
+    html += `<td>${cliente.email || '-'}</td>`;
+    html += `<td><span class="badge ${cliente.ativo ? 'badge-success' : 'badge-danger'}">${cliente.ativo ? 'Ativo' : 'Inativo'}</span></td>`;
+    html += `<td>${new Date(cliente.data_criacao).toLocaleDateString('pt-BR')}</td>`;
+    html += '</tr>';
+  });
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function renderizarTabelaCampanhas(campanhas) {
+  const container = document.getElementById('tabela-campanhas-container');
+
+  if (campanhas.length === 0) {
+    container.innerHTML = '<p style="color: #999; text-align: center; padding: 20px;">Nenhuma campanha realizada ainda.</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr>';
+  html += '<th>ID</th>';
+  html += '<th>Cliente</th>';
+  html += '<th>Nome da Campanha</th>';
+  html += '<th>Progresso</th>';
+  html += '<th>Status</th>';
+  html += '<th>Data</th>';
+  html += '</tr></thead><tbody>';
+
+  campanhas.slice(0, 20).forEach(campanha => {
+    const total = campanha.total_mensagens || 0;
+    const enviados = campanha.enviados || 0;
+    const erros = campanha.erros || 0;
+    const higienizados = campanha.higienizados || 0;
+    const processados = enviados + erros + higienizados;
+    const porcentagem = total > 0 ? ((processados / total) * 100).toFixed(1) : 0;
+
+    html += '<tr>';
+    html += `<td>${campanha.id}</td>`;
+    html += `<td>${campanha.cliente || 'Sem cliente'}</td>`;
+    html += `<td><strong>${campanha.nome || 'Sem nome'}</strong></td>`;
+
+    // Progresso (coluna separada)
+    html += '<td>';
+    html += '<div class="progress-bar">';
+    html += `<div class="progress-fill" style="width: ${porcentagem}%"></div>`;
+    html += `<span class="progress-text">${processados} / ${total} (${porcentagem}%)</span>`;
+    html += '</div>';
+
+    // Estatísticas
+    html += '<div class="campanha-stats">';
+    html += `<span>✅ Enviados: ${enviados}</span>`;
+    html += `<span>❌ Erros: ${erros}</span>`;
+    if (higienizados > 0) {
+      html += `<span>🧹 Higienizados: ${higienizados}</span>`;
+    }
+    html += `<span>💬 Respondidos: ${campanha.respondidos || 0}</span>`;
+    html += '</div>';
+    html += '</td>';
+
+    // Status
+    const statusBadge = campanha.status === 'concluida' ? 'badge-success' :
+                        campanha.status === 'em_andamento' ? 'badge-warning' :
+                        campanha.status === 'em_fila' ? 'badge-info' : 'badge-warning';
+    html += `<td><span class="badge ${statusBadge}">${campanha.status}</span></td>`;
+    html += `<td>${new Date(campanha.data_criacao).toLocaleDateString('pt-BR')}</td>`;
+    html += '</tr>';
+  });
+
+  html += '</tbody></table>';
+
+  if (campanhas.length > 20) {
+    html += `<p style="text-align: center; margin-top: 10px; color: #666;">Mostrando as 20 campanhas mais recentes de ${campanhas.length} total</p>`;
+  }
+
+  container.innerHTML = html;
+}
+
+// ========== GERENCIAR CLIENTES ==========
+let todosClientesGestao = [];
+
+async function carregarListaClientesCompleta() {
+  try {
+    const response = await fetchWithAuth('/clientes');
+    const data = await response.json();
+
+    todosClientesGestao = data.clientes;
+    aplicarFiltroStatus();
+  } catch (error) {
+    console.error('Erro ao carregar clientes:', error);
+  }
+}
+
+function aplicarFiltroStatus() {
+  const filtro = document.getElementById('filtroStatus').value;
+  const container = document.getElementById('lista-clientes-completa');
+
+  let clientesFiltrados = todosClientesGestao;
+
+  if (filtro === 'ativos') {
+    clientesFiltrados = todosClientesGestao.filter(c => c.ativo === 1);
+  } else if (filtro === 'inativos') {
+    clientesFiltrados = todosClientesGestao.filter(c => c.ativo === 0);
+  }
+
+  if (clientesFiltrados.length === 0) {
+    const mensagem = filtro === 'ativos' ? 'Nenhum cliente ativo encontrado.' :
+                     filtro === 'inativos' ? 'Nenhum cliente inativo encontrado.' :
+                     'Nenhum cliente cadastrado. Use o formulário acima para adicionar o primeiro cliente.';
+    container.innerHTML = `<p style="color: #999; text-align: center; padding: 20px;">${mensagem}</p>`;
+    return;
+  }
+
+  let html = '<table><thead><tr>';
+  html += '<th>ID</th>';
+  html += '<th>Nome</th>';
+  html += '<th>Phone Number ID</th>';
+  html += '<th>WABA ID</th>';
+  html += '<th>Token</th>';
+  html += '<th>Email</th>';
+  html += '<th>Observações</th>';
+  html += '<th>Status</th>';
+  html += '<th>Ações</th>';
+  html += '</tr></thead><tbody>';
+
+  clientesFiltrados.forEach(cliente => {
+    html += '<tr>';
+    html += `<td>${cliente.id}</td>`;
+    html += `<td><strong>${cliente.nome}</strong></td>`;
+    html += `<td>${cliente.phone_number_id}</td>`;
+    html += `<td>${cliente.waba_id || '-'}</td>`;
+    html += `<td>${cliente.token ? '✅ Configurado' : '❌ Usa padrão'}</td>`;
+    html += `<td>${cliente.email || '-'}</td>`;
+    html += `<td>${cliente.observacoes || '-'}</td>`;
+    html += `<td><span class="badge ${cliente.ativo ? 'badge-success' : 'badge-danger'}">${cliente.ativo ? 'Ativo' : 'Inativo'}</span></td>`;
+    html += '<td>';
+    html += `<button class="btn-secondary btn-small" onclick="abrirModalEditar(${cliente.id})">✏️ Editar</button>`;
+    html += `<button class="btn-${cliente.ativo ? 'danger' : 'success'} btn-small" onclick="toggleStatus(${cliente.id})">${cliente.ativo ? '❌ Desativar' : '✅ Ativar'}</button>`;
+    html += '</td>';
+    html += '</tr>';
+  });
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function abrirModalEditar(clienteId) {
+  const cliente = todosClientesGestao.find(c => c.id === clienteId);
+  if (!cliente) return;
+
+  document.getElementById('editClienteId').value = cliente.id;
+  document.getElementById('editClienteNome').value = cliente.nome;
+  document.getElementById('editClientePhoneId').value = cliente.phone_number_id;
+  document.getElementById('editClienteWabaId').value = cliente.waba_id || '';
+  document.getElementById('editClienteToken').value = cliente.token || '';
+  document.getElementById('editClienteEmail').value = cliente.email || '';
+  document.getElementById('editClienteContatoLoja').value = cliente.contato_loja || '';
+  document.getElementById('editClienteObs').value = cliente.observacoes || '';
+  document.getElementById('editClienteAtivo').value = cliente.ativo ? '1' : '0';
+
+  document.getElementById('modalEditarCliente').style.display = 'block';
+}
+
+function fecharModalEditar() {
+  document.getElementById('modalEditarCliente').style.display = 'none';
+}
+
+async function salvarEdicaoCliente() {
+  const id = document.getElementById('editClienteId').value;
+  const nome = document.getElementById('editClienteNome').value;
+  const phone_number_id = document.getElementById('editClientePhoneId').value;
+  const token = document.getElementById('editClienteToken').value;
+  const email = document.getElementById('editClienteEmail').value;
+  const contatoLoja = document.getElementById('editClienteContatoLoja').value;
+  const observacoes = document.getElementById('editClienteObs').value;
+  const ativo = parseInt(document.getElementById('editClienteAtivo').value);
+
+  if (!nome || !phone_number_id) {
+    alert('Nome e Phone Number ID são obrigatórios!');
+    return;
+  }
+
+  if (!contatoLoja || contatoLoja.trim() === '') {
+    alert('Contato da Loja é obrigatório!');
+    return;
+  }
+
+  try {
+    const response = await fetchWithAuth(`/clientes/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nome,
+        phone_number_id,
+        token: token || null,
+        email: email || null,
+        contato_loja: contatoLoja.trim(),
+        observacoes: observacoes || null,
+        ativo
+      })
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      alert('✅ Cliente atualizado com sucesso!');
+      fecharModalEditar();
+      await carregarListaClientesCompleta();
+      await carregarClientes(); // Atualizar dropdown também
+      await carregarDadosVisualizacao(); // Atualizar visualização
+    } else {
+      alert('❌ Erro: ' + data.error);
+    }
+  } catch (error) {
+    alert('❌ Erro ao atualizar cliente: ' + error.message);
+  }
+}
+
+async function toggleStatus(clienteId) {
+  const cliente = todosClientesGestao.find(c => c.id === clienteId);
+  const acao = cliente.ativo ? 'desativar' : 'ativar';
+
+  if (!confirm(`Tem certeza que deseja ${acao} este cliente?`)) {
+    return;
+  }
+
+  try {
+    const response = await fetchWithAuth(`/clientes/${clienteId}/toggle-status`, {
+      method: 'PATCH'
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      alert(`✅ ${data.mensagem}`);
+      await carregarListaClientesCompleta();
+      await carregarClientes(); // Atualizar dropdown também
+      await carregarDadosVisualizacao(); // Atualizar visualização
+    } else {
+      alert('❌ Erro: ' + data.error);
+    }
+  } catch (error) {
+    alert('❌ Erro ao alterar status: ' + error.message);
+  }
+}
+
+function limparFormCliente() {
+  document.getElementById('novoClienteNome').value = '';
+  document.getElementById('novoClientePhoneId').value = '';
+  document.getElementById('novoClienteToken').value = '';
+  document.getElementById('novoClienteEmail').value = '';
+  document.getElementById('novoClienteContatoLoja').value = '';
+  document.getElementById('novoClienteObs').value = '';
+}
+
+// Carregar lista de clientes ao abrir a página
+window.addEventListener('load', async () => {
+  await carregarClientes();
+  await carregarDadosVisualizacao();
+});
+
+// Carregar clientes do backend
+async function carregarClientes() {
+  try {
+    const response = await fetchWithAuth('/clientes');
+    const data = await response.json();
+    
+    const select = document.getElementById('clienteSelect');
+    select.innerHTML = '<option value="">-- Selecione um cliente --</option>';
+    
+    data.clientes.forEach(cliente => {
+      const option = document.createElement('option');
+      option.value = cliente.id;
+      option.textContent = cliente.nome;
+      select.appendChild(option);
+    });
+  } catch (error) {
+    console.error('Erro ao carregar clientes:', error);
+  }
+}
+
+// Carregar dados do cliente selecionado
+async function carregarDadosCliente() {
+  const clienteId = document.getElementById('clienteSelect').value;
+  
+  if (!clienteId) {
+    document.getElementById('phoneId').value = '';
+    document.getElementById('token').value = '';
+    clienteSelecionado = null;
+    return;
+  }
+  
+  try {
+    const response = await fetchWithAuth(`/clientes/${clienteId}`);
+    const cliente = await response.json();
+    
+    clienteSelecionado = cliente;
+    
+    document.getElementById('phoneId').value = cliente.phone_number_id;
+    document.getElementById('token').value = cliente.token || '';
+    
+  } catch (error) {
+    console.error('Erro ao carregar dados do cliente:', error);
+  }
+}
+
+// Cadastrar novo cliente
+async function cadastrarCliente() {
+  const nome = document.getElementById('novoClienteNome').value;
+  const phoneId = document.getElementById('novoClientePhoneId').value;
+  const token = document.getElementById('novoClienteToken').value;
+  const email = document.getElementById('novoClienteEmail').value;
+  const contatoLoja = document.getElementById('novoClienteContatoLoja').value;
+  const obs = document.getElementById('novoClienteObs').value;
+
+  if (!nome || !phoneId) {
+    alert('Nome e Phone Number ID são obrigatórios!');
+    return;
+  }
+
+  if (!contatoLoja || contatoLoja.trim() === '') {
+    alert('Contato da Loja é obrigatório!');
+    return;
+  }
+
+  try {
+    const response = await fetchWithAuth('/clientes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nome,
+        phone_number_id: phoneId,
+        token: token || null,
+        email: email || null,
+        contato_loja: contatoLoja.trim(),
+        observacoes: obs || null
+      })
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      alert('✅ Cliente cadastrado com sucesso!');
+
+      // Limpar formulário
+      limparFormCliente();
+
+      // Atualizar dropdown de clientes
+      await carregarClientes();
+
+      // Atualizar lista completa de clientes (se estiver na aba)
+      await carregarListaClientesCompleta();
+
+      // Atualizar dados de visualização (se estiver na aba)
+      await carregarDadosVisualizacao();
+
+      // Selecionar o cliente recém-criado no dropdown
+      document.getElementById('clienteSelect').value = data.cliente_id;
+      await carregarDadosCliente();
+    } else {
+      alert('❌ Erro: ' + data.error);
+    }
+  } catch (error) {
+    alert('❌ Erro ao cadastrar cliente: ' + error.message);
+  }
+}
+    
+    // Função de upload CSV
+    async function uploadCSV() {
+      const fileInput = document.getElementById('csvFile');
+      const resultDiv = document.getElementById('upload-result');
+
+      if (!fileInput.files[0]) {
+        resultDiv.innerHTML = '<p style="color: red;">Selecione um arquivo CSV</p>';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('file', fileInput.files[0]);
+
+      resultDiv.innerHTML = '<p>Carregando...</p>';
+
+      try {
+        const response = await fetchWithAuth('/upload', {
+          method: 'POST',
+          body: formData
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          mensagensCarregadas = data.mensagensParaDisparo || [];
+          
+          resultDiv.innerHTML = `
+            <p style="color: green;">✅ CSV carregado com sucesso!</p>
+            <p>Total de linhas: ${data.totalLinhas}</p>
+            <p>Separador detectado: ${data.separadorDetectado}</p>
+            <p>Colunas: ${data.headers.join(', ')}</p>
+            <h3>Amostra (primeiras 5 linhas):</h3>
+            <pre>${JSON.stringify(data.amostra, null, 2)}</pre>
+          `;
+        } else {
+          resultDiv.innerHTML = `<p style="color: red;">Erro: ${data.error}</p>`;
+        }
+      } catch (error) {
+        resultDiv.innerHTML = `<p style="color: red;">Erro: ${error.message}</p>`;
+      }
+    }
+
+    // Função de upload de mídia
+    async function uploadMidia() {
+      const fileInput = document.getElementById('arquivoMidia');
+      const resultDiv = document.getElementById('upload-midia-result');
+
+      if (!fileInput.files[0]) {
+        resultDiv.innerHTML = '<p style="color: red;">Selecione um arquivo</p>';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('arquivo', fileInput.files[0]);
+
+      resultDiv.innerHTML = '<p>Fazendo upload...</p>';
+
+      try {
+        const response = await fetchWithAuth('/upload-midia', {
+          method: 'POST',
+          body: formData
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          urlMidia = data.url;
+          tipoMidia = data.tipo;
+          
+          document.getElementById('urlMidiaGerada').value = data.url;
+          document.getElementById('tipoMidiaGerada').value = data.tipo;
+          
+          let previewHTML = '';
+          
+          if (data.tipo === 'image') {
+            previewHTML = `<img src="${data.url}" class="preview-imagem">`;
+          } else if (data.formato === 'pdf') {
+            previewHTML = `<p>📄 PDF carregado</p>`;
+          }
+          
+          resultDiv.innerHTML = `
+            <p style="color: green;">✅ Upload concluído!</p>
+            <p>Tipo: ${data.tipo} (${data.formato})</p>
+            <p>Tamanho: ${(data.tamanho / 1024).toFixed(2)} KB</p>
+            ${previewHTML}
+            <div class="url-gerada">${data.url}</div>
+          `;
+        } else {
+          resultDiv.innerHTML = `<p style="color: red;">Erro: ${data.error}</p>`;
+        }
+      } catch (error) {
+        resultDiv.innerHTML = `<p style="color: red;">Erro: ${error.message}</p>`;
+      }
+    }
+
+    // Funções de botões do template
+    let botaoContador = 0;
+
+    function adicionarBotao() {
+      const container = document.getElementById('botoesContainer');
+      const id = botaoContador++;
+      const row = document.createElement('div');
+      row.id = `botao-row-${id}`;
+      row.style.cssText = 'display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap;';
+      row.innerHTML = `
+        <select id="botao-tipo-${id}" style="padding: 6px; border-radius: 4px; border: 1px solid #ccc;">
+          <option value="url">URL (link)</option>
+          <option value="copy_code">Código/Cupom</option>
+          <option value="quick_reply">Resposta Rápida</option>
+        </select>
+        <input type="number" id="botao-index-${id}" min="0" max="9" value="0" placeholder="Index" style="width: 60px; padding: 6px; border-radius: 4px; border: 1px solid #ccc;" title="Posição do botão no template (0, 1, 2...)">
+        <input type="text" id="botao-coluna-${id}" placeholder="Coluna do CSV (ex: link_sufixo)" style="flex: 1; min-width: 180px; padding: 6px; border-radius: 4px; border: 1px solid #ccc;">
+        <button type="button" onclick="removerBotao(${id})" style="padding: 4px 10px; background: #f44336; color: white; border: none; border-radius: 4px; cursor: pointer;">X</button>
+      `;
+      container.appendChild(row);
+    }
+
+    function removerBotao(id) {
+      const row = document.getElementById(`botao-row-${id}`);
+      if (row) row.remove();
+    }
+
+    function coletarBotoes() {
+      const container = document.getElementById('botoesContainer');
+      const rows = container.querySelectorAll('[id^="botao-row-"]');
+      const botoes = [];
+      for (const row of rows) {
+        const id = row.id.replace('botao-row-', '');
+        const sub_type = document.getElementById(`botao-tipo-${id}`).value;
+        const index = parseInt(document.getElementById(`botao-index-${id}`).value) || 0;
+        const coluna = document.getElementById(`botao-coluna-${id}`).value.trim();
+        if (coluna) {
+          botoes.push({ sub_type, index, coluna });
+        }
+      }
+      return botoes;
+    }
+
+    // Função de disparo
+async function disparar() {
+  const resultDiv = document.getElementById('disparo-result');
+
+  // Validar se CSV foi carregado
+  if (mensagensCarregadas.length === 0) {
+    resultDiv.innerHTML = '<p style="color: red;">Carregue um CSV primeiro!</p>';
+    return;
+  }
+
+  // Validar se cliente foi selecionado
+  const clienteId = document.getElementById('clienteSelect').value;
+
+  if (!clienteId) {
+    resultDiv.innerHTML = '<p style="color: red;">Selecione um cliente!</p>';
+    return;
+  }
+
+  if (!clienteSelecionado) {
+    resultDiv.innerHTML = '<p style="color: red;">Erro ao carregar dados do cliente!</p>';
+    return;
+  }
+
+  // Coletar dados do formulário
+  const nomeCampanha = document.getElementById('nomeCampanha').value;
+  const nomeTemplate = document.getElementById('nomeTemplate').value;
+  const idiomaTemplate = document.getElementById('idiomaTemplate').value;
+  const variaveisTemplateStr = document.getElementById('variaveisTemplate').value;
+  const modoTeste = document.getElementById('modoTeste').checked;
+
+  // Validações
+  if (!nomeTemplate) {
+    resultDiv.innerHTML = '<p style="color: red;">Preencha o nome do template!</p>';
+    return;
+  }
+
+  // Converter variáveis de string para array (pode ser vazio se template só tem botões)
+  const variaveisTemplate = variaveisTemplateStr ? variaveisTemplateStr.split(',').map(v => v.trim()).filter(v => v) : [];
+
+  // Coletar configuração de botões
+  const botoesTemplate = coletarBotoes();
+
+  // ADICIONAR URL DA MÍDIA a todas as mensagens
+  const mensagensComMidia = mensagensCarregadas.map(msg => {
+    const dadosCompletos = { ...msg.dados };
+    
+    // Se tem mídia carregada, adicionar aos dados
+    if (urlMidia) {
+      if (tipoMidia === 'image') {
+        dadosCompletos.url_imagem = urlMidia;
+      } else {
+        dadosCompletos.url_documento = urlMidia;
+        dadosCompletos.nome_arquivo = 'documento.pdf';
+      }
+    }
+    
+    return {
+      id: msg.id,
+      dados: dadosCompletos
+    };
+  });
+
+  // Montar payload
+  const payload = {
+    clienteId: parseInt(clienteId),
+    nomeCliente: clienteSelecionado.nome,
+    nomeCampanha: nomeCampanha || `Campanha ${new Date().toISOString()}`,
+    nomeTemplate,
+    idiomaTemplate: idiomaTemplate || 'pt_BR',
+    variaveisTemplate,
+    botoesTemplate,
+    modoTeste,
+    mensagens: mensagensComMidia
+  };
+
+  // Adicionar credenciais do cliente selecionado
+  if (!modoTeste) {
+    const creds = {
+      phoneId: clienteSelecionado.phone_number_id
+    };
+    
+    // Adicionar token se o cliente tiver um específico
+    if (clienteSelecionado.token && clienteSelecionado.token.trim() !== '') {
+      creds.token = clienteSelecionado.token;
+    }
+    
+    payload.credenciaisCliente = creds;
+  }
+
+  resultDiv.innerHTML = '<p>Disparando... Aguarde...</p>';
+
+  try {
+    const response = await fetchWithAuth('/disparar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      const campanhaId = data.campanhaId;
+      
+      resultDiv.innerHTML = `
+        <h3 style="color: green;">✅ Campanha criada!</h3>
+        <p><strong>Cliente:</strong> ${clienteSelecionado.nome}</p>
+        <p><strong>Campanha ID:</strong> ${campanhaId}</p>
+        <p><strong>Status:</strong> ${data.status}</p>
+        <p><strong>Total de mensagens:</strong> ${data.total}</p>
+        <p><strong>Método:</strong> ${data.metodo}</p>
+        <p style="color: orange;">⏳ Disparos sendo processados em background...</p>
+        <p>Aguarde alguns segundos e depois consulte o status:</p>
+        <br>
+        <button onclick="consultarCampanha(${campanhaId})">Atualizar Status</button>
+        <div id="status-campanha-${campanhaId}"></div>
+      `;
+    } else {
+      resultDiv.innerHTML = `<p style="color: red;">Erro: ${JSON.stringify(data, null, 2)}</p>`;
+    }
+  } catch (error) {
+    resultDiv.innerHTML = `<p style="color: red;">Erro: ${error.message}</p>`;
+  }
+}
+
+    // Função para consultar status da campanha
+    async function consultarCampanha(campanhaId) {
+      const statusDiv = document.getElementById(`status-campanha-${campanhaId}`);
+      statusDiv.innerHTML = '<p>Consultando...</p>';
+
+      try {
+        const response = await fetchWithAuth(`/campanhas/${campanhaId}`);
+        const data = await response.json();
+
+        if (response.ok) {
+          statusDiv.innerHTML = `
+            <h4>Status Atualizado:</h4>
+            <p><strong>Total:</strong> ${data.campanha.total_mensagens}</p>
+            <p><strong>Enviados:</strong> ${data.campanha.enviados}</p>
+            <p><strong>Erros:</strong> ${data.campanha.erros}</p>
+            <p><strong>Respondidos:</strong> ${data.campanha.respondidos}</p>
+            <p><strong>Status:</strong> ${data.campanha.status}</p>
+            <p><strong>Taxa de Resposta:</strong> ${data.estatisticas.taxaResposta}</p>
+          `;
+        } else {
+          statusDiv.innerHTML = `<p style="color: red;">Erro ao consultar</p>`;
+        }
+      } catch (error) {
+        statusDiv.innerHTML = `<p style="color: red;">Erro: ${error.message}</p>`;
+      }
+    }
+
+    // ==================== FUNÇÕES DE RELATÓRIOS ====================
+
+    let campanhasDisponiveis = [];
+
+    // Carregar clientes no dropdown de relatórios
+    async function carregarClientesRelatorio() {
+      try {
+        const response = await fetchWithAuth('/clientes');
+        const data = await response.json();
+
+        const select = document.getElementById('relatorio-cliente');
+        select.innerHTML = '<option value="">Selecione um cliente...</option>';
+
+        data.clientes.forEach(cliente => {
+          const option = document.createElement('option');
+          option.value = cliente.id;
+          option.textContent = cliente.nome;
+          select.appendChild(option);
+        });
+
+        // Quando cliente mudar, carregar campanhas
+        select.addEventListener('change', carregarCampanhasCliente);
+      } catch (error) {
+        console.error('Erro ao carregar clientes:', error);
+      }
+    }
+
+    // Alternar entre filtro de período e campanhas
+    function atualizarFiltroRelatorio() {
+      const filtro = document.querySelector('input[name="filtrarPor"]:checked').value;
+      const filtroPeriodo = document.getElementById('filtro-periodo');
+      const filtroCampanhas = document.getElementById('filtro-campanhas');
+
+      if (filtro === 'periodo') {
+        filtroPeriodo.style.display = 'block';
+        filtroCampanhas.style.display = 'none';
+      } else {
+        filtroPeriodo.style.display = 'none';
+        filtroCampanhas.style.display = 'block';
+      }
+    }
+
+    // Carregar campanhas do cliente selecionado
+    async function carregarCampanhasCliente() {
+      const clienteId = document.getElementById('relatorio-cliente').value;
+      const container = document.getElementById('lista-campanhas-relatorio');
+
+      if (!clienteId) {
+        container.innerHTML = '<p style="color: #999;">Selecione um cliente primeiro...</p>';
+        campanhasDisponiveis = [];
+        return;
+      }
+
+      try {
+        const response = await fetchWithAuth(`/clientes/${clienteId}/campanhas`);
+        const data = await response.json();
+
+        campanhasDisponiveis = data.campanhas || [];
+
+        if (campanhasDisponiveis.length === 0) {
+          container.innerHTML = '<p style="color: #999;">Este cliente ainda não tem campanhas.</p>';
+          return;
+        }
+
+        let html = '';
+        campanhasDisponiveis.forEach(campanha => {
+          html += `
+            <label style="display: block; padding: 5px;">
+              <input type="checkbox" name="campanha-selecionada" value="${campanha.id}">
+              ${campanha.nome} (${new Date(campanha.data_criacao).toLocaleDateString()})
+            </label>
+          `;
+        });
+
+        container.innerHTML = html;
+      } catch (error) {
+        console.error('Erro ao carregar campanhas:', error);
+        container.innerHTML = '<p style="color: red;">Erro ao carregar campanhas.</p>';
+      }
+    }
+
+    // Gerar relatório e baixar Excel
+    async function gerarRelatorio() {
+      const clienteId = document.getElementById('relatorio-cliente').value;
+      const tipoRelatorio = document.querySelector('input[name="tipoRelatorio"]:checked').value;
+      const filtrarPor = document.querySelector('input[name="filtrarPor"]:checked').value;
+
+      // Validações
+      if (!clienteId) {
+        alert('⚠️ Selecione um cliente');
+        return;
+      }
+
+      let requestBody = {
+        clienteId: parseInt(clienteId),
+        filtroTipo: filtrarPor
+      };
+
+      if (filtrarPor === 'periodo') {
+        const dias = parseInt(document.getElementById('dias-periodo').value);
+        if (!dias || dias < 1) {
+          alert('⚠️ Informe um período válido');
+          return;
+        }
+        requestBody.dias = dias;
+      } else {
+        const checkboxes = document.querySelectorAll('input[name="campanha-selecionada"]:checked');
+        if (checkboxes.length === 0) {
+          alert('⚠️ Selecione pelo menos uma campanha');
+          return;
+        }
+        requestBody.campanhaIds = Array.from(checkboxes).map(cb => parseInt(cb.value));
+      }
+
+      try {
+        // Buscar dados
+        const endpoint = tipoRelatorio === 'sintetico' ? '/relatorios/sintetico' : '/relatorios/analitico';
+        const response = await fetchWithAuth(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+
+        const resultado = await response.json();
+
+        if (!response.ok) {
+          alert('❌ Erro ao gerar relatório: ' + resultado.error);
+          return;
+        }
+
+        // Gerar Excel
+        const nomeCliente = document.getElementById('relatorio-cliente').selectedOptions[0].text;
+        const nomeArquivo = `Relatorio_${tipoRelatorio}_${nomeCliente}_${new Date().toISOString().split('T')[0]}.xlsx`;
+
+        if (tipoRelatorio === 'sintetico') {
+          gerarExcelSintetico(resultado.dados, nomeArquivo);
+        } else {
+          gerarExcelAnalitico(resultado.dados, nomeArquivo);
+        }
+
+        alert('✅ Relatório gerado com sucesso!');
+
+      } catch (error) {
+        console.error('Erro ao gerar relatório:', error);
+        alert('❌ Erro ao gerar relatório: ' + error.message);
+      }
+    }
+
+    // Gerar Excel Sintético
+    function gerarExcelSintetico(dados, nomeArquivo) {
+      const ws_data = [
+        ['ID Campanha', 'Nome Campanha', 'Disparados', 'Entregues', 'Lidos', 'Respondidos']
+      ];
+
+      dados.forEach(row => {
+        ws_data.push([
+          row.id_campanha,
+          row.nome_campanha,
+          row.disparados,
+          row.entregues,
+          row.lidos,
+          row.respondidos
+        ]);
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(ws_data);
+
+      // Ajustar largura das colunas
+      ws['!cols'] = [
+        { wch: 12 },
+        { wch: 30 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 14 }
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws, 'Relatório Sintético');
+      XLSX.writeFile(wb, nomeArquivo);
+    }
+
+    // Gerar Excel Analítico
+    function gerarExcelAnalitico(dados, nomeArquivo) {
+      const ws_data = [
+        ['ID', 'Campanha', 'Telefone', 'Status', 'Data Envio', 'Data Entrega', 'Data Leitura', 'Respondeu']
+      ];
+
+      dados.forEach(row => {
+        ws_data.push([
+          row.id,
+          row.campanha,
+          row.telefone,
+          row.status,
+          row.data_envio,
+          row.data_entrega,
+          row.data_leitura,
+          row.respondeu
+        ]);
+      });
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(ws_data);
+
+      // Ajustar largura das colunas
+      ws['!cols'] = [
+        { wch: 8 },
+        { wch: 25 },
+        { wch: 18 },
+        { wch: 12 },
+        { wch: 20 },
+        { wch: 20 },
+        { wch: 20 },
+        { wch: 12 }
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws, 'Relatório Analítico');
+      XLSX.writeFile(wb, nomeArquivo);
+    }
+
+    // ==================== FUNÇÕES DE PRIORIZAÇÃO (INFOPRODUTOS) ====================
+
+    let priorizacaoAtual = null;
+    let clienteIdAtual = null;
+
+    // Upload de arquivo para priorização
+    async function uploadPriorizacao() {
+      const nome = document.getElementById('priorizacao-nome').value.trim();
+      const arquivo = document.getElementById('priorizacao-arquivo').files[0];
+      const resultadoDiv = document.getElementById('resultado-upload');
+
+      if (!nome) {
+        mostrarToast('warning', 'Campo Obrigatório', 'Digite um nome para a priorização');
+        return;
+      }
+
+      if (!arquivo) {
+        mostrarToast('warning', 'Arquivo Necessário', 'Selecione um arquivo Excel ou CSV');
+        return;
+      }
+
+      resultadoDiv.innerHTML = '<p>⏳ Processando arquivo...</p>';
+
+      const formData = new FormData();
+      formData.append('file', arquivo);
+      formData.append('nome', nome);
+
+      // Enviar clienteId se disponível
+      const clienteSelecionado = document.getElementById('cliente-selecionado');
+      if (clienteSelecionado && clienteSelecionado.value) {
+        formData.append('clienteId', clienteSelecionado.value);
+        clienteIdAtual = clienteSelecionado.value;
+      }
+
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 300000);
+
+        const response = await fetchWithAuth('/priorizacoes/upload', {
+          method: 'POST',
+          body: formData,
+          signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`Erro ${response.status}: ${errorText}`);
+        }
+
+        const data = await response.json();
+
+        priorizacaoAtual = data.priorizacao_id;
+
+        mostrarToast('success', 'Upload Concluído!', `${data.total_leads} leads carregados`);
+
+        resultadoDiv.innerHTML = `
+          <div style="background: #d4edda; padding: 15px; border-radius: 5px;">
+            <h4 style="color: green; margin-top: 0;">✅ Upload Concluído!</h4>
+            <p><strong>ID:</strong> ${data.priorizacao_id}</p>
+            <p><strong>Total de leads:</strong> ${data.total_leads}</p>
+            <p><strong>Tags únicas encontradas:</strong> ${data.total_tags_unicas}</p>
+            <p><strong>Tags não mapeadas:</strong> ${data.total_tags_nao_mapeadas}</p>
+            <p><strong>Colunas:</strong> ${data.colunas_encontradas.join(', ')}</p>
+
+            <h5>Preview (5 primeiros leads):</h5>
+            <pre style="background: white; padding: 10px; border-radius: 3px; overflow-x: auto; max-height: 200px;">${JSON.stringify(data.preview, null, 2)}</pre>
+
+            <p style="color: orange; font-weight: bold; margin-top: 15px;">📌 ${data.mensagem}</p>
+          </div>
+        `;
+
+        // Decidir próxima etapa
+        if (data.total_tags_nao_mapeadas > 0 && clienteIdAtual) {
+          // Mostrar etapa de mapeamento de tags
+          carregarTagsNaoMapeadas(data.tags_nao_mapeadas);
+          document.getElementById('etapa-tags').style.display = 'block';
+        } else {
+          // Ir direto para filtros
+          document.getElementById('etapa-filtros').style.display = 'block';
+        }
+
+      } catch (error) {
+        console.error('Erro no upload:', error);
+        if (error.name === 'AbortError') {
+          resultadoDiv.innerHTML = '<p style="color: red;">❌ Timeout: processamento demorou mais de 5 minutos.</p>';
+        } else {
+          resultadoDiv.innerHTML = `<p style="color: red;">❌ Erro: ${error.message}</p>`;
+        }
+      }
+    }
+
+    // Carregar e exibir tags não mapeadas
+    function carregarTagsNaoMapeadas(tagsNaoMapeadas) {
+      const container = document.getElementById('tags-mapping-container');
+
+      if (!tagsNaoMapeadas || tagsNaoMapeadas.length === 0) {
+        container.innerHTML = '<p>Todas as tags já estão mapeadas!</p>';
+        return;
+      }
+
+      let html = '<table style="width: 100%; border-collapse: collapse;">';
+      html += '<thead><tr style="background: #f0f0f0;">';
+      html += '<th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Tag</th>';
+      html += '<th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Nível de Intenção</th>';
+      html += '</tr></thead><tbody>';
+
+      tagsNaoMapeadas.forEach(tag => {
+        html += `
+          <tr>
+            <td style="padding: 8px; border: 1px solid #ddd; font-family: monospace;">${tag}</td>
+            <td style="padding: 8px; border: 1px solid #ddd;">
+              <select data-tag="${tag}" class="tag-nivel-select" style="width: 100%; padding: 6px;">
+                <option value="captura">Só captura (0.1) - lead genérico, ebook, webinar</option>
+                <option value="pagina_vendas">Página de vendas (0.4) - visitou página, clicou oferta</option>
+                <option value="boleto">Boleto gerado (0.8) - boleto pendente, pix expirado</option>
+                <option value="checkout">Checkout (1.0) - abandono carrinho, cartão recusado</option>
+              </select>
+            </td>
+          </tr>
+        `;
+      });
+
+      html += '</tbody></table>';
+      container.innerHTML = html;
+    }
+
+    // Salvar mapeamento de tags
+    async function salvarMapeamentoTags() {
+      if (!clienteIdAtual) {
+        mostrarToast('warning', 'Erro', 'Cliente não identificado');
+        return;
+      }
+
+      const selects = document.querySelectorAll('.tag-nivel-select');
+      const mapeamentos = [];
+
+      selects.forEach(select => {
+        mapeamentos.push({
+          tag_original: select.dataset.tag,
+          nivel_intencao: select.value
+        });
+      });
+
+      if (mapeamentos.length === 0) {
+        pularMapeamento();
+        return;
+      }
+
+      const resultadoDiv = document.getElementById('resultado-tags');
+      resultadoDiv.innerHTML = '<p>⏳ Salvando mapeamento...</p>';
+
+      try {
+        const response = await fetchWithAuth(`/clientes/${clienteIdAtual}/mapeamento-tags`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mapeamentos })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          mostrarToast('success', 'Mapeamento Salvo!', `${data.total_salvos} tags mapeadas`);
+          resultadoDiv.innerHTML = `<p style="color: green;">✅ ${data.total_salvos} tags mapeadas com sucesso!</p>`;
+
+          // Mostrar etapa de filtros
+          document.getElementById('etapa-filtros').style.display = 'block';
+        } else {
+          resultadoDiv.innerHTML = `<p style="color: red;">❌ Erro: ${data.error}</p>`;
+        }
+      } catch (error) {
+        resultadoDiv.innerHTML = `<p style="color: red;">❌ Erro: ${error.message}</p>`;
+      }
+    }
+
+    // Pular mapeamento de tags
+    function pularMapeamento() {
+      document.getElementById('resultado-tags').innerHTML = '<p style="color: #666;">Mapeamento pulado. Tags serão tratadas como "Só captura".</p>';
+      document.getElementById('etapa-filtros').style.display = 'block';
+    }
+
+    // Aplicar filtros de elegibilidade
+    async function aplicarFiltros() {
+      if (!priorizacaoAtual) {
+        mostrarToast('warning', 'Etapa Anterior Necessária', 'Faça o upload primeiro');
+        return;
+      }
+
+      const resultadoDiv = document.getElementById('resultado-filtros');
+      resultadoDiv.innerHTML = '<p>⏳ Aplicando filtros...</p>';
+
+      try {
+        const response = await fetchWithAuth(`/priorizacoes/${priorizacaoAtual}/aplicar-filtros`, {
+          method: 'POST'
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          mostrarToast('success', 'Filtros Aplicados!', `${data.total_elegiveis} leads elegíveis`);
+
+          const motivoLabels = {
+            'sem_telefone': 'Sem telefone',
+            'opt_out': 'Opt-out ativo',
+            'lead_frio': 'Lead muito frio (>12 meses sem engajamento)',
+            'duplicado': 'Duplicado (mesmo telefone)',
+            'Aguardando aplicação de filtros': 'Aguardando'
+          };
+
+          resultadoDiv.innerHTML = `
+            <div style="background: #d4edda; padding: 15px; border-radius: 5px;">
+              <h4 style="color: green; margin-top: 0;">✅ Filtros Aplicados!</h4>
+              <p><strong>Total entrada:</strong> ${data.total_entrada}</p>
+              <p><strong>Elegíveis:</strong> ${data.total_elegiveis} (${data.taxa_elegibilidade})</p>
+              <p><strong>Excluídos:</strong> ${data.total_excluidos}</p>
+
+              <h5>Motivos de Exclusão:</h5>
+              <ul>
+                ${Object.entries(data.estatisticas_exclusao).map(([motivo, count]) =>
+                  `<li>${motivoLabels[motivo] || motivo}: ${count}</li>`
+                ).join('')}
+              </ul>
+
+              <p style="color: orange; font-weight: bold; margin-top: 15px;">📌 ${data.mensagem}</p>
+            </div>
+          `;
+
+          document.getElementById('etapa-scores').style.display = 'block';
+        } else {
+          resultadoDiv.innerHTML = `<p style="color: red;">❌ Erro: ${data.error}</p>`;
+        }
+      } catch (error) {
+        resultadoDiv.innerHTML = `<p style="color: red;">❌ Erro: ${error.message}</p>`;
+      }
+    }
+
+    // Calcular scores
+    async function calcularScores() {
+      if (!priorizacaoAtual) {
+        mostrarToast('warning', 'Etapas Anteriores Necessárias', 'Faça o upload e aplique os filtros primeiro');
+        return;
+      }
+
+      const resultadoDiv = document.getElementById('resultado-scores');
+      resultadoDiv.innerHTML = '<p>⏳ Calculando scores...</p>';
+
+      try {
+        const response = await fetchWithAuth(`/priorizacoes/${priorizacaoAtual}/calcular-scores`, {
+          method: 'POST'
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          mostrarToast('success', 'Priorização Concluída!', `${data.total_processados} leads priorizados`);
+
+          const nomePriorizacao = document.getElementById('priorizacao-nome').value.trim();
+
+          let modoInfo = '';
+          if (data.modo_scoring && data.modo_scoring !== 'completo') {
+            const modoLabels = {
+              'sem_intencao': 'Sem dados de intenção — pesos redistribuídos para engajamento e recência',
+              'sem_engajamento': 'Sem dados de engajamento — pesos redistribuídos para intenção e recência',
+              'sem_scoring': 'Dados insuficientes — leads serão disparados sem priorização'
+            };
+            modoInfo = `<p style="color: #856404; background: #fff3cd; padding: 10px; border-radius: 5px; margin-top: 10px;">
+              ⚠️ <strong>Modo:</strong> ${modoLabels[data.modo_scoring] || data.modo_scoring}
+              ${data.dados_faltantes && data.dados_faltantes.length > 0 ? '<br>Dados faltantes: ' + data.dados_faltantes.join(', ') : ''}
+            </p>`;
+          }
+
+          resultadoDiv.innerHTML = `
+            <div style="background: #d4edda; padding: 15px; border-radius: 5px;">
+              <h4 style="color: green; margin-top: 0;">✅ Scores Calculados!</h4>
+              <p><strong>Total processados:</strong> ${data.total_processados}</p>
+              <p><strong>Score médio:</strong> ${data.score_medio || 'N/A'}</p>
+              ${modoInfo}
+
+              <h5>Distribuição por Prioridade:</h5>
+              <ul>
+                <li>🔴 Alta (≥0.70): ${data.estatisticas_prioridade.alta}</li>
+                <li>🟡 Média (0.40-0.70): ${data.estatisticas_prioridade.media}</li>
+                <li>🟢 Baixa (<0.40): ${data.estatisticas_prioridade.baixa}</li>
+              </ul>
+
+              <p style="color: green; font-weight: bold;">✅ ${data.mensagem}</p>
+
+              <div style="margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap;">
+                <button class="btn-primary" onclick="baixarExcelPriorizacao()">
+                  📥 Baixar Excel Completo
+                </button>
+                <button class="btn-primary" onclick="baixarCSVDisparo()">
+                  📤 Baixar CSV para Disparo
+                </button>
+                <button class="btn-secondary" onclick="verEstatisticas()">
+                  📊 Ver Estatísticas Detalhadas
+                </button>
+                <button class="btn-primary" onclick="criarCampanhaComBase(${priorizacaoAtual}, '${nomePriorizacao}')" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: none; font-weight: 600;">
+                  🚀 Disparar com esta Base
+                </button>
+              </div>
+            </div>
+          `;
+
+          carregarHistoricoPriorizacoes();
+        } else {
+          resultadoDiv.innerHTML = `<p style="color: red;">❌ Erro: ${data.error}</p>`;
+        }
+      } catch (error) {
+        resultadoDiv.innerHTML = `<p style="color: red;">❌ Erro: ${error.message}</p>`;
+      }
+    }
+
+    // Baixar modelo de planilha
+    async function baixarModeloPlanilha() {
+      try {
+        const response = await fetchWithAuth('/priorizacoes/modelo');
+        if (!response.ok) throw new Error('Erro ao baixar modelo');
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'modelo_priorizacao.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      } catch (error) {
+        alert('Erro ao baixar modelo: ' + error.message);
+      }
+    }
+
+    // Baixar Excel da priorização
+    function baixarExcelPriorizacao() {
+      if (!priorizacaoAtual) {
+        alert('⚠️ Nenhuma priorização ativa');
+        return;
+      }
+
+      window.open(`/priorizacoes/${priorizacaoAtual}/download`, '_blank');
+    }
+
+    // Baixar CSV para disparo
+    function baixarCSVDisparo() {
+      if (!priorizacaoAtual) {
+        alert('⚠️ Nenhuma priorização ativa');
+        return;
+      }
+
+      window.open(`/priorizacoes/${priorizacaoAtual}/download-disparo`, '_blank');
+    }
+
+    // Ver estatísticas detalhadas
+    async function verEstatisticas() {
+      if (!priorizacaoAtual) {
+        alert('Nenhuma priorização ativa');
+        return;
+      }
+
+      try {
+        const response = await fetchWithAuth(`/priorizacoes/${priorizacaoAtual}/estatisticas`);
+        const data = await response.json();
+
+        if (response.ok) {
+          const stats = data.estatisticas;
+
+          let html = `
+            <div style="background: white; padding: 20px; border-radius: 8px; margin-top: 20px; border: 2px solid #4CAF50;">
+              <h3>📊 Estatísticas Detalhadas - ID ${priorizacaoAtual}</h3>
+
+              <h4>Resumo Geral:</h4>
+              <ul>
+                <li><strong>Total de leads:</strong> ${stats.total_leads}</li>
+                <li><strong>Elegíveis:</strong> ${stats.elegiveis} (${stats.taxa_elegibilidade})</li>
+                <li><strong>Excluídos:</strong> ${stats.excluidos}</li>
+                <li><strong>Modo de scoring:</strong> ${stats.modo_scoring}</li>
+                ${stats.dados_faltantes && stats.dados_faltantes.length > 0 ? `<li><strong>Dados faltantes:</strong> ${stats.dados_faltantes.join(', ')}</li>` : ''}
+              </ul>
+
+              <h4>Scores Médios:</h4>
+              <ul>
+                <li><strong>Score Final:</strong> ${stats.score_final_medio}</li>
+                <li><strong>Intenção:</strong> ${stats.intencao_score_medio}</li>
+                <li><strong>Engajamento:</strong> ${stats.engajamento_score_medio}</li>
+                <li><strong>Recência:</strong> ${stats.recencia_score_medio}</li>
+              </ul>
+
+              <h4>Distribuição por Prioridade:</h4>
+              <ul>
+                <li>🔴 Alta (≥0.70): ${stats.prioridades.alta}</li>
+                <li>🟡 Média (0.40-0.70): ${stats.prioridades.media}</li>
+                <li>🟢 Baixa (<0.40): ${stats.prioridades.baixa}</li>
+              </ul>
+
+              <h4>Top 10 Leads (Score Final):</h4>
+              <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                  <tr style="background: #f0f0f0;">
+                    <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">ID</th>
+                    <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Nome</th>
+                    <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Score Final</th>
+                    <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Prioridade</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${stats.top_10_scores.map(c => `
+                    <tr>
+                      <td style="padding: 8px; border: 1px solid #ddd;">${c.id_lead || '-'}</td>
+                      <td style="padding: 8px; border: 1px solid #ddd;">${c.nome || '-'}</td>
+                      <td style="padding: 8px; border: 1px solid #ddd;">${c.score_final ? c.score_final.toFixed(4) : '-'}</td>
+                      <td style="padding: 8px; border: 1px solid #ddd;">
+                        ${c.prioridade === 'alta' ? '🔴' : c.prioridade === 'media' ? '🟡' : '🟢'}
+                        ${(c.prioridade || '-').toUpperCase()}
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          document.getElementById('resultado-scores').innerHTML += html;
+        } else {
+          alert('Erro ao carregar estatísticas');
+        }
+      } catch (error) {
+        alert('Erro: ' + error.message);
+      }
+    }
+
+    // Carregar histórico de priorizações
+    async function carregarHistoricoPriorizacoes() {
+      const listaDiv = document.getElementById('lista-priorizacoes');
+      listaDiv.innerHTML = '<p>⏳ Carregando...</p>';
+
+      try {
+        const response = await fetchWithAuth('/priorizacoes');
+        const data = await response.json();
+
+        if (response.ok && data.priorizacoes.length > 0) {
+          let html = '<table style="width: 100%; border-collapse: collapse; margin-top: 10px;">';
+          html += `
+            <thead>
+              <tr style="background: #f0f0f0;">
+                <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">ID</th>
+                <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Nome</th>
+                <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Data</th>
+                <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Entrada</th>
+                <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Elegíveis</th>
+                <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Status</th>
+                <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+          `;
+
+          data.priorizacoes.forEach(p => {
+            const data_criacao = new Date(p.data_criacao).toLocaleString('pt-BR');
+            html += `
+              <tr>
+                <td style="padding: 8px; border: 1px solid #ddd;">${p.id}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">${p.nome}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">${data_criacao}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">${p.total_clientes_entrada}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">${p.total_clientes_elegiveis || 0}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">
+                  <span style="padding: 3px 8px; border-radius: 3px; background: ${
+                    p.status === 'concluido' ? '#d4edda' :
+                    p.status === 'filtros_aplicados' ? '#fff3cd' : '#f8d7da'
+                  };">
+                    ${p.status}
+                  </span>
+                </td>
+                <td style="padding: 8px; border: 1px solid #ddd;">
+                  ${p.status === 'concluido' ? `
+                    <button class="btn-secondary" onclick="window.open('/priorizacoes/${p.id}/download', '_blank')">
+                      📥 Excel
+                    </button>
+                    <button class="btn-secondary" onclick="window.open('/priorizacoes/${p.id}/download-disparo', '_blank')">
+                      📤 CSV
+                    </button>
+                  ` : ''}
+                </td>
+              </tr>
+            `;
+          });
+
+          html += '</tbody></table>';
+          listaDiv.innerHTML = html;
+        } else {
+          listaDiv.innerHTML = '<p style="color: #999;">Nenhuma priorização encontrada.</p>';
+        }
+      } catch (error) {
+        listaDiv.innerHTML = `<p style="color: red;">❌ Erro: ${error.message}</p>`;
+      }
+    }
+
+    // ========== CONTROLE DE FILA ==========
+
+    // Verificar status da fila periodicamente
+    async function verificarStatusFila() {
+      try {
+        const response = await fetchWithAuth('/fila/status');
+        const status = await response.json();
+
+        // Se fila estiver pausada, mostrar modal
+        if (status.pausada && status.motivo_pausa) {
+          mostrarModalErroPagamento(status.motivo_pausa);
+        }
+
+        return status;
+      } catch (error) {
+        console.error('Erro ao verificar status da fila:', error);
+        return null;
+      }
+    }
+
+    // Mostrar modal de erro de pagamento
+    function mostrarModalErroPagamento(motivo) {
+      const modal = document.getElementById('modalErroPagamento');
+      const motivoElement = document.getElementById('motivoPausa');
+
+      if (motivoElement) {
+        motivoElement.textContent = motivo;
+      }
+
+      modal.classList.add('show');
+    }
+
+    // Fechar modal de erro de pagamento
+    function fecharModalErroPagamento() {
+      const modal = document.getElementById('modalErroPagamento');
+      modal.classList.remove('show');
+    }
+
+    // Retomar fila via modal
+    async function retomarFilaModal() {
+      try {
+        const response = await fetchWithAuth('/fila/retomar', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ confirmacao: 'PROBLEMA_RESOLVIDO' })
+        });
+
+        const data = await response.json();
+
+        if (data.sucesso) {
+          mostrarToast('✅ Fila retomada com sucesso!', 'success');
+          fecharModalErroPagamento();
+        } else {
+          mostrarToast('❌ Erro ao retomar fila: ' + (data.error || 'Erro desconhecido'), 'error');
+        }
+      } catch (error) {
+        console.error('Erro ao retomar fila:', error);
+        mostrarToast('❌ Erro ao retomar fila', 'error');
+      }
+    }
+
+    // ========== POLLING DE CAMPANHAS ==========
+
+    // Atualizar campanhas automaticamente
+    let intervaloCampanhas = null;
+
+    function iniciarPollingCampanhas() {
+      // Limpar intervalo anterior se existir
+      if (intervaloCampanhas) {
+        clearInterval(intervaloCampanhas);
+      }
+
+      // Atualizar a cada 5 segundos
+      intervaloCampanhas = setInterval(async () => {
+        try {
+          await carregarDadosVisualizacao();
+        } catch (error) {
+          console.error('Erro no polling de campanhas:', error);
+        }
+      }, 5000);
+    }
+
+    function pararPollingCampanhas() {
+      if (intervaloCampanhas) {
+        clearInterval(intervaloCampanhas);
+        intervaloCampanhas = null;
+      }
+    }
+
+    // ========== INICIALIZAÇÃO DA PÁGINA ==========
+    window.addEventListener('DOMContentLoaded', () => {
+      // Verificar se há base de priorização para carregar no disparo
+      const priorizacaoParaDisparo = localStorage.getItem('priorizacaoParaDisparo');
+      const nomeBaseDisparo = localStorage.getItem('nomeBaseDisparo');
+
+      if (priorizacaoParaDisparo && nomeBaseDisparo) {
+        // Mostrar informação ao usuário
+        console.log(`Base "${nomeBaseDisparo}" (ID: ${priorizacaoParaDisparo}) pronta para disparo`);
+
+        // Limpar flags após carregar
+        localStorage.removeItem('priorizacaoParaDisparo');
+        localStorage.removeItem('nomeBaseDisparo');
+      }
+
+      // Iniciar polling de campanhas
+      iniciarPollingCampanhas();
+
+      // Verificar status da fila a cada 10 segundos
+      setInterval(verificarStatusFila, 10000);
+
+      // Verificar imediatamente
+      verificarStatusFila();
+    });
+  </script>
+</body>
+</html>

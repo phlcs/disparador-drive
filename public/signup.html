@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Conectar WhatsApp - LCastro</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .signup-container {
+      background: white;
+      padding: 40px;
+      border-radius: 10px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+      width: 100%;
+      max-width: 450px;
+    }
+
+    .signup-header {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    .signup-header h1 {
+      color: #333;
+      font-size: 24px;
+      margin-bottom: 10px;
+    }
+
+    .signup-header p {
+      color: #666;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    .whatsapp-icon {
+      width: 60px;
+      height: 60px;
+      background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 20px;
+      font-size: 30px;
+    }
+
+    .form-group {
+      margin-bottom: 20px;
+    }
+
+    .form-group label {
+      display: block;
+      margin-bottom: 8px;
+      color: #333;
+      font-weight: 500;
+      font-size: 14px;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 12px 15px;
+      border: 2px solid #e0e0e0;
+      border-radius: 5px;
+      font-size: 16px;
+      transition: border-color 0.3s;
+    }
+
+    .form-group input:focus {
+      outline: none;
+      border-color: #25D366;
+    }
+
+    .form-group .hint {
+      font-size: 12px;
+      color: #999;
+      margin-top: 4px;
+    }
+
+    .btn-whatsapp {
+      width: 100%;
+      padding: 14px;
+      background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+      color: white;
+      border: none;
+      border-radius: 5px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .btn-whatsapp:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 5px 15px rgba(37, 211, 102, 0.4);
+    }
+
+    .btn-whatsapp:active {
+      transform: translateY(0);
+    }
+
+    .btn-whatsapp:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .error-message {
+      background: #fee;
+      color: #c33;
+      padding: 12px;
+      border-radius: 5px;
+      margin-bottom: 20px;
+      font-size: 14px;
+      display: none;
+    }
+
+    .error-message.show {
+      display: block;
+    }
+
+    .success-message {
+      background: #e8f5e9;
+      color: #2e7d32;
+      padding: 20px;
+      border-radius: 5px;
+      margin-bottom: 20px;
+      font-size: 14px;
+      text-align: center;
+      display: none;
+    }
+
+    .success-message.show {
+      display: block;
+    }
+
+    .success-message h3 {
+      margin-bottom: 8px;
+      font-size: 18px;
+    }
+
+    .footer {
+      text-align: center;
+      margin-top: 20px;
+      color: #999;
+      font-size: 12px;
+    }
+
+    .loading {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      margin-left: 8px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .steps {
+      display: none;
+      margin-top: 15px;
+      padding: 15px;
+      background: #f8f9fa;
+      border-radius: 5px;
+      font-size: 13px;
+      color: #555;
+    }
+
+    .steps.show {
+      display: block;
+    }
+
+    .steps .step {
+      padding: 4px 0;
+    }
+
+    .steps .step.active {
+      color: #128C7E;
+      font-weight: 600;
+    }
+
+    .steps .step.done {
+      color: #25D366;
+    }
+  </style>
+</head>
+<body>
+  <div class="signup-container">
+    <div class="signup-header">
+      <div class="whatsapp-icon">📱</div>
+      <h1>Conectar WhatsApp</h1>
+      <p>Conecte sua conta WhatsApp Business para enviar campanhas de mensagens</p>
+    </div>
+
+    <div id="errorMessage" class="error-message"></div>
+    <div id="successMessage" class="success-message">
+      <h3>WhatsApp conectado!</h3>
+      <p>Seu cadastro foi realizado com sucesso. Nossa equipe entrar&aacute; em contato em breve.</p>
+    </div>
+
+    <form id="signupForm">
+      <div class="form-group">
+        <label for="nome">Nome da Empresa</label>
+        <input
+          type="text"
+          id="nome"
+          name="nome"
+          required
+          autofocus
+          placeholder="Ex: Minha Empresa Ltda"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="email">E-mail</label>
+        <input
+          type="email"
+          id="email"
+          name="email"
+          required
+          placeholder="contato@empresa.com"
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="contato_loja">WhatsApp de contato</label>
+        <input
+          type="tel"
+          id="contato_loja"
+          name="contato_loja"
+          required
+          placeholder="5511999999999"
+        >
+        <div class="hint">Numero com DDD que seus clientes usam para falar com voce</div>
+      </div>
+
+      <button type="submit" class="btn-whatsapp" id="btnSignup">
+        Conectar WhatsApp
+      </button>
+    </form>
+
+    <div id="steps" class="steps">
+      <div class="step" id="step1">1. Autenticando com Facebook...</div>
+      <div class="step" id="step2">2. Configurando WhatsApp Business...</div>
+      <div class="step" id="step3">3. Finalizando cadastro...</div>
+    </div>
+
+    <div class="footer">
+      LCastro - Sistema de Disparador WhatsApp
+    </div>
+  </div>
+
+  <script>
+    let appId = null;
+    let configId = null;
+    let sessionInfo = {};
+
+    // 1. Carregar config do servidor
+    async function loadConfig() {
+      try {
+        const response = await fetch('/api/embedded-signup/config');
+        if (!response.ok) throw new Error('Config nao disponivel');
+        const data = await response.json();
+        appId = data.appId;
+        configId = data.configId;
+      } catch (err) {
+        console.error('Erro ao carregar config:', err);
+        showError('Servico indisponivel no momento. Tente novamente mais tarde.');
+        document.getElementById('btnSignup').disabled = true;
+      }
+    }
+
+    // 2. Carregar Facebook SDK
+    function loadFacebookSDK() {
+      return new Promise((resolve) => {
+        if (window.FB) {
+          resolve();
+          return;
+        }
+
+        window.fbAsyncInit = function() {
+          FB.init({
+            appId: appId,
+            cookie: true,
+            xfbml: true,
+            version: 'v21.0'
+          });
+          resolve();
+        };
+
+        const script = document.createElement('script');
+        script.src = 'https://connect.facebook.net/en_US/sdk.js';
+        script.async = true;
+        script.defer = true;
+        document.body.appendChild(script);
+      });
+    }
+
+    // 3. Escutar mensagens do Embedded Signup (sessionInfo)
+    window.addEventListener('message', function(event) {
+      if (event.origin !== 'https://www.facebook.com' && event.origin !== 'https://web.facebook.com') {
+        return;
+      }
+
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+
+        if (data.type === 'WA_EMBEDDED_SIGNUP') {
+          if (data.data) {
+            sessionInfo.phone_number_id = data.data.phone_number_id;
+            sessionInfo.waba_id = data.data.waba_id;
+            console.log('Session info recebido:', sessionInfo);
+          }
+        }
+      } catch (e) {
+        // Ignorar mensagens que nao sao JSON
+      }
+    });
+
+    // UI helpers
+    const form = document.getElementById('signupForm');
+    const btnSignup = document.getElementById('btnSignup');
+    const errorMessage = document.getElementById('errorMessage');
+    const successMessage = document.getElementById('successMessage');
+    const stepsDiv = document.getElementById('steps');
+
+    function showError(message) {
+      errorMessage.textContent = message;
+      errorMessage.classList.add('show');
+      successMessage.classList.remove('show');
+      setTimeout(() => errorMessage.classList.remove('show'), 8000);
+    }
+
+    function showSuccess(message) {
+      successMessage.querySelector('p').textContent = message;
+      successMessage.classList.add('show');
+      errorMessage.classList.remove('show');
+      form.style.display = 'none';
+      stepsDiv.classList.remove('show');
+    }
+
+    function setLoading(isLoading) {
+      btnSignup.disabled = isLoading;
+      if (isLoading) {
+        btnSignup.innerHTML = 'Processando...<span class="loading"></span>';
+      } else {
+        btnSignup.textContent = 'Conectar WhatsApp';
+      }
+    }
+
+    function setStep(stepNum) {
+      stepsDiv.classList.add('show');
+      for (let i = 1; i <= 3; i++) {
+        const el = document.getElementById('step' + i);
+        el.classList.remove('active', 'done');
+        if (i < stepNum) el.classList.add('done');
+        if (i === stepNum) el.classList.add('active');
+      }
+    }
+
+    // 4. Submit handler
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const nome = document.getElementById('nome').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const contato_loja = document.getElementById('contato_loja').value.trim();
+
+      if (!nome || !email || !contato_loja) {
+        showError('Por favor, preencha todos os campos');
+        return;
+      }
+
+      if (!appId || !configId) {
+        showError('Servico indisponivel. Recarregue a pagina.');
+        return;
+      }
+
+      setLoading(true);
+      sessionInfo = {};
+
+      try {
+        // Carregar SDK se ainda nao carregou
+        await loadFacebookSDK();
+
+        setStep(1);
+
+        // Iniciar Embedded Signup
+        FB.login(function(response) {
+          if (!response.authResponse) {
+            setLoading(false);
+            stepsDiv.classList.remove('show');
+            showError('Signup cancelado. Tente novamente.');
+            return;
+          }
+
+          const code = response.authResponse.code;
+          if (!code) {
+            setLoading(false);
+            stepsDiv.classList.remove('show');
+            showError('Codigo de autorizacao nao recebido. Tente novamente.');
+            return;
+          }
+
+          setStep(2);
+
+          // Esperar um momento para o sessionInfo chegar via postMessage
+          setTimeout(async () => {
+            setStep(3);
+
+            try {
+              const result = await fetch('/api/embedded-signup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  code: code,
+                  nome: nome,
+                  email: email,
+                  contato_loja: contato_loja,
+                  phone_number_id: sessionInfo.phone_number_id || null,
+                  waba_id: sessionInfo.waba_id || null
+                })
+              });
+
+              const data = await result.json();
+
+              if (!result.ok || !data.sucesso) {
+                throw new Error(data.error || 'Erro ao processar cadastro');
+              }
+
+              showSuccess(data.mensagem || 'WhatsApp conectado com sucesso!');
+
+            } catch (fetchErr) {
+              showError(fetchErr.message || 'Erro ao finalizar cadastro. Tente novamente.');
+              setLoading(false);
+              stepsDiv.classList.remove('show');
+            }
+          }, 1500);
+
+        }, {
+          config_id: configId,
+          response_type: 'code',
+          override_default_response_type: true,
+          extras: {
+            setup: {},
+            featureType: '',
+            sessionInfoVersion: '3'
+          }
+        });
+
+      } catch (err) {
+        console.error('Erro no signup:', err);
+        showError(err.message || 'Erro ao conectar. Tente novamente.');
+        setLoading(false);
+        stepsDiv.classList.remove('show');
+      }
+    });
+
+    // Inicializar
+    loadConfig();
+  </script>
+</body>
+</html>
