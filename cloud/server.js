@@ -24,6 +24,7 @@ const csrf = crypto.randomBytes(32).toString('hex');
 const app = express();
 app.disable('x-powered-by');
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
+require('./webhook')(app, db);
 app.use((req, res, next) => {
   const expectedUser = process.env.ADMIN_USERNAME;
   const expectedPassword = process.env.ADMIN_PASSWORD;
