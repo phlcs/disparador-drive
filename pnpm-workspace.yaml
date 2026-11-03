@@ -1,2 +1,5 @@
-allowBuilds:
-  sqlite3: set this to true or false
+packages:
+  - '.'
+
+onlyBuiltDependencies:
+  - sqlite3
