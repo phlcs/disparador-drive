@@ -25,7 +25,7 @@ function parseCSV(text) {
   const headers = rows.shift().map(h => h.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim());
   if (!headers.includes('telefone')) throw new Error('Inclua a coluna telefone no CSV.');
   if (new Set(headers).size !== headers.length || headers.some(h => !h)) throw new Error('Cabeçalhos vazios ou repetidos no CSV.');
-  if (rows.length > 1000) throw new Error('Esta versão local aceita até 1.000 contatos por importação.');
+  if (rows.length > 1000) throw new Error('Esta versão aceita até 1.000 contatos por importação.');
   return rows.map((r, i) => {
     if (r.length !== headers.length) throw new Error(`Linha ${i + 2}: quantidade de colunas diferente do cabeçalho.`);
     const data = Object.fromEntries(headers.map((h, j) => [h, r[j]]));

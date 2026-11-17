@@ -4,9 +4,8 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { normalizePhone, parseCSV, templatePayload } = require('../local/domain');
+const { normalizePhone, parseCSV, templatePayload } = require('./domain');
 const { enviarTemplate } = require('../whatsapp');
-// Cloud variant of Sistema B. Data lives on a persistent Railway volume.
 const dataDir = process.env.LOCAL_DATA_DIR || '/data';
 fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(path.join(dataDir, 'workspace.db'));
@@ -18,7 +17,7 @@ CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, campaign_id INTEGER
 // A request interrupted after submission may have reached Meta: never automatically retry it.
 db.exec("UPDATE messages SET status='uncertain', error='Execução interrompida. Verifique na Meta antes de repetir.' WHERE status='processing'; UPDATE campaigns SET status='paused' WHERE status='running';");
 const settingsFile = path.join(dataDir, 'connection.json');
-let connection = { appId: '1010573852080330', phoneId: '831954436678642', wabaId: '2237012020123283', token: '', ...readSettings() };
+let connection = { appId: '', phoneId: '', wabaId: '', token: '', ...readSettings() };
 function readSettings() { return fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : {}; }
 const csrf = crypto.randomBytes(32).toString('hex');
 const app = express();
@@ -169,7 +168,7 @@ async function tick() {
   } finally { busy = false; }
 }
 const timer = setInterval(() => tick().catch(e => console.error('Fila local:', e.message)), Number(process.env.LOCAL_TICK_MS) || 700);
-app.use(express.static(path.join(__dirname, '../local/public')));
+app.use(express.static(path.join(__dirname, 'public')));
 app.use((err, req, res, next) => { console.error('Solicitação local:', err.message); res.status(err.status || 400).json({ error: err.type === 'entity.too.large' ? 'Arquivo muito grande (máximo 2 MB).' : err.message }); });
 const port = Number(process.env.PORT) || 3030;
 const server = app.listen(port, '0.0.0.0', () => console.log(`Disparador local: http://127.0.0.1:${server.address().port}`));

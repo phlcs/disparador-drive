@@ -1,0 +1,7 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { normalizePhone, parseCSV, templatePayload } = require('../src/domain');
+test('normaliza DDD 55 sem confundir com código do país', () => { assert.equal(normalizePhone('55 99999-1111'),'5555999991111'); assert.equal(normalizePhone('+55 21 99999-0000'),'5521999990000'); assert.throws(()=>normalizePhone('123')); });
+test('CSV aceita BOM, aspas, ponto e vírgula e quebra de linha', () => { const rows=parseCSV('\uFEFFnome;telefone;nota\r\n"Pedro; Lage";21999990000;"duas\nlinhas"'); assert.equal(rows[0].nome,'Pedro; Lage'); assert.equal(rows[0].nota,'duas\nlinhas'); assert.equal(rows[0].telefone,'5521999990000'); });
+test('CSV rejeita formato ambíguo ou contatos inválidos',()=>{assert.throws(()=>parseCSV('nome,telefone\nPedro,123')); assert.throws(()=>parseCSV('telefone,telefone\n21999990000,21999990000'));assert.throws(()=>parseCSV('nome,telefone\n"Pedro,21999990000'));});
+test('template preserva ordem posicional, suporta nomes e bloqueia variável ausente',()=>{const p=templatePayload('21999990000','modelo','pt_BR',['nome'],{nome:'Pedro'});assert.deepEqual(p.template.components[0].parameters,[{type:'text',text:'Pedro'}]);assert.equal(templatePayload('21999990000','modelo','pt_BR',['nome'],{nome:'Pedro'},true).template.components[0].parameters[0].parameter_name,'nome');assert.throws(()=>templatePayload('21999990000','modelo','pt_BR',['pedido'],{}));});
