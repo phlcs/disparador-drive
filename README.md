@@ -1,29 +1,34 @@
 # Disparador Drive
 
-Painel web para importar contatos (CSV), montar campanhas com modelos aprovados na Meta e disparar pelo WhatsApp Cloud API, com modo simulação, opt-out ("SAIR") e webhook assinado para status de entrega. Requer Node.js 24+.
+Painel web multi-cliente para disparo pelo WhatsApp Cloud API. Cada cliente tem login próprio e só vê os próprios dados; o administrador cadastra clientes e usuários. Dados no Postgres; o app não grava nada em disco. Requer Node.js 24+.
 
 ## Como rodar
 
 ```bash
 npm install
-ADMIN_USERNAME=admin ADMIN_PASSWORD=troque-isto npm start
+DATABASE_URL=postgres://... npm run migrate
+DATABASE_URL=postgres://... ADMIN_EMAIL=admin@exemplo.com ADMIN_PASSWORD=troque-isto npm start
 ```
 
-Abra `http://127.0.0.1:3030` e entre com o login definido. `/health` e `/webhook` são públicos.
+Abra `http://127.0.0.1:3030`. O admin entra com `ADMIN_EMAIL`/`ADMIN_PASSWORD` e vai para `/admin`; clientes vão para `/app`. `/health` e `/webhook` são públicos.
 
 ## Variáveis de ambiente
 
 | Variável | Uso |
 |---|---|
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | Login do painel (Basic Auth). Sem elas, o painel responde 503. |
+| `DATABASE_URL` | Conexão com o Postgres. |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Login do administrador. Sem elas, não há login admin. |
+| `NODE_ENV` | Use `production` em produção (cookie `Secure` e exige Origin `https://`). |
 | `META_APP_SECRET` | Valida a assinatura do `POST /webhook`. |
 | `VERIFY_TOKEN` | Verificação do webhook na Meta (`GET /webhook`). |
-| `LOCAL_DATA_DIR` | Pasta do banco e da conexão. Padrão: `/data`. |
 | `PORT` | Porta HTTP. Padrão: `3030`. |
 | `META_API_VERSION` | Versão da Graph API. Padrão: `v25.0`. |
 
 ## Testes
 
+Os testes de integração precisam de um Postgres descartável com as migrations aplicadas (as tabelas são apagadas no início). Sem `TEST_DATABASE_URL`, eles são pulados.
+
 ```bash
-npm test
+DATABASE_URL=$TEST_DATABASE_URL npm run migrate
+TEST_DATABASE_URL=postgres://... npm test
 ```
