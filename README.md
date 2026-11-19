@@ -23,6 +23,8 @@ Abra `http://127.0.0.1:3030`. O admin entra com `ADMIN_EMAIL`/`ADMIN_PASSWORD` e
 | `VERIFY_TOKEN` | Verificação do webhook na Meta (`GET /webhook`). |
 | `PORT` | Porta HTTP. Padrão: `3030`. |
 | `META_API_VERSION` | Versão da Graph API. Padrão: `v25.0`. |
+| `TOKEN_ENC_KEY` | **Obrigatória.** Chave AES-256 (64 caracteres hex) que cifra o token da Meta de cada cliente. Gere com `openssl rand -hex 32`. Sem ela o app não sobe. Trocar a chave invalida os tokens salvos. |
+| `META_GRAPH_URL` | Opcional. Substitui a URL base da Graph API (usado nos testes). |
 
 ## Testes
 

@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let me, campaigns = [], optouts = [], currentView = 'overview', detailId = null, detailData = null, loading = false;
-const labels = { overview: 'Visão geral', campaigns: 'Campanhas', optouts: 'Descadastros', detail: 'Detalhes da campanha' };
+const labels = { overview: 'Visão geral', campaigns: 'Campanhas', optouts: 'Descadastros', templates: 'Modelos', detail: 'Detalhes da campanha' };
 const statuses = {scheduled:['Agendada','blue'], running:['Em andamento','blue'], paused:['Pausada','warning'], completed:['Concluída','success'], cancelled:['Cancelada','neutral'], pending:['Na fila','neutral'], processing:['Enviando','blue'], simulated:['Simulada','neutral'], accepted:['Aceita pela Meta','success'], error:['Erro','bad'], blocked:['Descadastrado','warning'], uncertain:['Verificar na Meta','warning']};
 const delivery = {sent:'Enviada', delivered:'Entregue', read:'Lida', failed:'Falhou'};
 const badge = status => `<span class="pill ${(statuses[status] || ['', 'neutral'])[1]}">${esc((statuses[status] || [status])[0])}</span>`;
@@ -24,6 +24,23 @@ function go(view) {
   document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.view===(view==='detail'?'campaigns':view)));
   $('#breadcrumb').innerHTML=`${esc(me.tenant.name)} / <b>${labels[view]}</b>`;
   window.scrollTo({top:0,behavior:'smooth'});
+  if(view==='templates')loadTemplates();
+}
+const categories={MARKETING:'Marketing',UTILITY:'Utilidade',AUTHENTICATION:'Autenticação'};
+function templateNeeds(t){
+  const n=[];
+  if(t.header.type==='image')n.push('Imagem');
+  if(t.header.variables.length)n.push(`${t.header.variables.length} variável(is) no cabeçalho`);
+  if(t.body.variables.length)n.push(`${t.body.variables.length} variável(is) no corpo`);
+  for(const b of t.buttons)if(b.needsValue)n.push(`Botão "${b.text}" pede valor`);
+  return n.length?n.join(' · '):'Nada além do contato';
+}
+async function loadTemplates(){
+  $('#template-list').innerHTML=empty('Carregando modelos…','Buscando na Meta.');
+  try{
+    const list=await api('templates');
+    $('#template-list').innerHTML=list.length?`<table><thead><tr><th>Modelo</th><th>Idioma</th><th>Categoria</th><th>O que precisa</th></tr></thead><tbody>${list.map(t=>`<tr><td><strong>${esc(t.name)}</strong></td><td>${esc(t.language)}</td><td>${esc(categories[t.category]||t.category)}</td><td>${t.supported?esc(templateNeeds(t)):`<span class="pill warning">${esc(t.unsupportedReason)}</span>`}</td></tr>`).join('')}</tbody></table>`:empty('Nenhum modelo aprovado','Quando a Meta aprovar um modelo, ele aparece aqui.');
+  }catch(err){$('#template-list').innerHTML=empty('Não foi possível carregar os modelos',esc(err.message));}
 }
 const noCampaigns = () => empty('Nenhuma campanha ainda', 'Quando houver campanhas, elas aparecem aqui com o resultado de cada envio.');
 function render() {
