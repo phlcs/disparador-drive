@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const crypto = require('node:crypto');
-const { normalizePhone } = require('../local/domain');
+const { normalizePhone } = require('./domain');
 
 // Only registered Meta requests may mutate campaign/contact data.
 module.exports = function installWebhook(app, db) {

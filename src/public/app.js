@@ -66,7 +66,7 @@ document.addEventListener('click',async e=>{
     if(el.matches('[data-detail]'))await showDetail(Number(el.dataset.detail));
     if(el.matches('[data-block]')){if(el.dataset.blocked==='0'&&!confirm('Reative apenas se o contato autorizou receber mensagens novamente. Confirmar?'))return;await api('contacts/'+el.dataset.block+'/block',{blocked:el.dataset.blocked==='1'});await refresh();toast(el.dataset.blocked==='1'?'Contato descadastrado. Novos envios serão bloqueados.':'Contato reativado.');}
     if(el.id==='import-button'||el.id==='empty-import')$('#csv-file').click();
-    if(el.id==='download-example')download('modelo-contatos.csv','\uFEFFnome;telefone\nPedro;5521979669947\n');
+    if(el.id==='download-example')download('modelo-contatos.csv','\uFEFFnome;telefone\nPedro;5521999990000\n');
     if(el.id==='close-review'||el.id==='back-review')$('#review-dialog').close();
     if(el.matches('[data-action]')){if(el.dataset.action==='cancel'&&!confirm('Cancelar todas as mensagens ainda pendentes?'))return;await api('campaigns/'+detailId+'/action',{action:el.dataset.action});await refresh();}
     if(el.id==='export-results'&&detailData)download('campanha-'+detailId+'.csv','\uFEFF'+[['nome','telefone','status','id_meta','erro','atualizacao'],...detailData.messages.map(m=>[m.name,m.phone,m.status,m.meta_id,m.error,m.updated_at])].map(r=>r.map(csvCell).join(';')).join('\n'));
