@@ -3,6 +3,11 @@ const express = require('express');
 const path = require('node:path');
 const pool = require('./db/pool');
 const auth = require('./auth');
+const tokenCrypto = require('./crypto');
+const meta = require('./meta');
+const { parseTemplates } = require('./templates');
+
+try { tokenCrypto.getKey(); } catch (err) { console.error('Erro de configuração:', err.message); process.exit(1); }
 
 const app = express();
 app.disable('x-powered-by');
@@ -10,6 +15,23 @@ app.set('trust proxy', 1);
 const wrap = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch(next);
 const views = path.join(__dirname, 'views');
 const isId = v => /^\d{1,18}$/.test(String(v));
+const isMetaId = v => typeof v === 'string' && /^\d{1,30}$/.test(v);
+
+async function getConnection(tenantId) {
+  const { rows } = await pool.query('select phone_id, waba_id, token_enc, updated_at from connections where tenant_id = $1', [tenantId]);
+  if (!rows[0]) return null;
+  const c = rows[0];
+  return { phoneId: c.phone_id, wabaId: c.waba_id, token: tokenCrypto.decrypt(c.token_enc), updatedAt: c.updated_at };
+}
+const publicConnection = c => (c ? { phoneId: c.phoneId, wabaId: c.wabaId, tokenLast4: tokenCrypto.last4(c.token), updatedAt: c.updatedAt } : null);
+const metaFail = (res, err) => {
+  if (err instanceof meta.MetaError) return res.status(502).json({ error: err.message });
+  throw err;
+};
+
+// Cache de templates do cliente: 60s por tenant.
+const TEMPLATE_TTL_MS = 60 * 1000;
+const templateCache = new Map();
 
 app.get('/health', async (req, res) => {
   try { await pool.query('select 1'); res.json({ status: 'ok' }); }
@@ -49,6 +71,19 @@ app.get('/api/me', auth.requireTenant, (req, res) => {
   const s = req.session;
   res.json({ tenant: { id: s.tenant_id, name: s.tenant_name }, user: { email: s.email } });
 });
+
+app.get('/api/templates', auth.requireTenant, wrap(async (req, res) => {
+  const tenantId = String(req.session.tenant_id);
+  const cached = templateCache.get(tenantId);
+  if (cached && Date.now() - cached.at < TEMPLATE_TTL_MS) return res.json(cached.data);
+  const c = await getConnection(tenantId);
+  if (!c) return res.status(409).json({ error: 'Conta WhatsApp ainda não conectada. Fale com o suporte.' });
+  try {
+    const data = parseTemplates(await meta.listTemplates(c));
+    templateCache.set(tenantId, { at: Date.now(), data });
+    res.json(data);
+  } catch (err) { metaFail(res, err); }
+}));
 
 const COUNTS = ['simulated', 'accepted', 'error', 'pending', 'blocked', 'uncertain', 'cancelled']
   .map(st => `count(m.id) filter (where m.status = '${st}')::int ${st}`).join(', ');
@@ -147,6 +182,7 @@ admin.post('/users/:id/password', wrap(async (req, res) => {
   if (!validPassword(req.body?.password)) return bad(res, 'A senha precisa ter pelo menos 8 caracteres.');
   const r = await pool.query('update users set password_hash = $2 where id = $1', [req.params.id, await auth.hashPassword(req.body.password)]);
   if (!r.rowCount) return bad(res, 'Usuário não encontrado.', 404);
+  await pool.query('delete from sessions where user_id = $1', [req.params.id]);
   res.json({ ok: true });
 }));
 
@@ -157,6 +193,56 @@ admin.post('/users/:id/active', wrap(async (req, res) => {
   if (!r.rowCount) return bad(res, 'Usuário não encontrado.', 404);
   if (!active) await pool.query('delete from sessions where user_id = $1', [req.params.id]);
   res.json({ ok: true });
+}));
+
+// ---------- Admin: conexão Meta ----------
+const tenantExists = async id => isId(id) && (await pool.query('select 1 from tenants where id = $1', [id])).rowCount > 0;
+
+admin.get('/tenants/:id/connection', wrap(async (req, res) => {
+  if (!(await tenantExists(req.params.id))) return bad(res, 'Cliente não encontrado.', 404);
+  res.json(publicConnection(await getConnection(req.params.id)));
+}));
+
+admin.post('/tenants/:id/connection', wrap(async (req, res) => {
+  if (!(await tenantExists(req.params.id))) return bad(res, 'Cliente não encontrado.', 404);
+  const phoneId = String(req.body?.phoneId ?? '').trim();
+  const wabaId = String(req.body?.wabaId ?? '').trim();
+  const token = String(req.body?.token ?? '').trim();
+  if (!isMetaId(phoneId)) return bad(res, 'Phone number ID inválido: use só dígitos.');
+  if (!isMetaId(wabaId)) return bad(res, 'WABA ID inválido: use só dígitos.');
+  if (token && (token.length > 2000 || /\s/.test(token))) return bad(res, 'Token inválido.');
+  try {
+    if (token) {
+      await pool.query(
+        `insert into connections (tenant_id, phone_id, waba_id, token_enc) values ($1, $2, $3, $4)
+         on conflict (tenant_id) do update set phone_id = excluded.phone_id, waba_id = excluded.waba_id,
+           token_enc = excluded.token_enc, updated_at = now()`,
+        [req.params.id, phoneId, wabaId, tokenCrypto.encrypt(token)]
+      );
+    } else {
+      const r = await pool.query('update connections set phone_id = $2, waba_id = $3, updated_at = now() where tenant_id = $1', [req.params.id, phoneId, wabaId]);
+      if (!r.rowCount) return bad(res, 'Informe o token.');
+    }
+  } catch (err) {
+    if (err.code === '23505') return bad(res, 'Este Phone number ID já está conectado a outro cliente.', 409);
+    throw err;
+  }
+  templateCache.delete(String(req.params.id));
+  res.json(publicConnection(await getConnection(req.params.id)));
+}));
+
+admin.post('/tenants/:id/connection/test', wrap(async (req, res) => {
+  if (!(await tenantExists(req.params.id))) return bad(res, 'Cliente não encontrado.', 404);
+  const c = await getConnection(req.params.id);
+  if (!c) return bad(res, 'Cliente sem conexão configurada.', 409);
+  res.json(await meta.testConnection(c));
+}));
+
+admin.get('/tenants/:id/templates', wrap(async (req, res) => {
+  if (!(await tenantExists(req.params.id))) return bad(res, 'Cliente não encontrado.', 404);
+  const c = await getConnection(req.params.id);
+  if (!c) return bad(res, 'Cliente sem conexão configurada.', 409);
+  try { res.json(parseTemplates(await meta.listTemplates(c))); } catch (err) { metaFail(res, err); }
 }));
 
 app.use('/api/admin', admin);
