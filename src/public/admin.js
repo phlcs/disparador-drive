@@ -23,9 +23,8 @@ async function loadUsers(id) {
 }
 function showConnection(c) {
   const f = $('#connection-form');
-  f.phoneId.value = c?.phoneId || ''; f.wabaId.value = c?.wabaId || ''; f.token.value = '';
-  f.token.required = !c; f.token.placeholder = c ? 'Deixe vazio para manter o atual' : '';
-  $('#connection-status').textContent = c ? `Token configurado (…${c.tokenLast4})` : 'Sem conexão configurada.';
+  f.phoneId.value = c?.phoneId || ''; f.wabaId.value = c?.wabaId || '';
+  $('#connection-status').textContent = c ? 'Conexão configurada.' : 'Sem conexão configurada.';
 }
 async function loadConnection(id) {
   showConnection(await api(`admin/tenants/${id}/connection`));
@@ -70,7 +69,7 @@ $('#tenant-form').addEventListener('submit', async e => {
 $('#connection-form').addEventListener('submit', async e => {
   e.preventDefault();
   try {
-    const body = Object.fromEntries(new FormData(e.target)); if (!body.token) delete body.token;
+    const body = Object.fromEntries(new FormData(e.target));
     showConnection(await api(`admin/tenants/${current.id}/connection`, body)); await loadTenants(); toast('Conexão salva.');
   } catch (err) { toast(err.message); }
 });
