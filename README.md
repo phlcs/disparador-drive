@@ -23,7 +23,7 @@ Abra `http://127.0.0.1:3030`. O admin entra com `ADMIN_EMAIL`/`ADMIN_PASSWORD` e
 | `VERIFY_TOKEN` | Verificação do webhook na Meta (`GET /webhook`). |
 | `PORT` | Porta HTTP. Padrão: `3030`. |
 | `META_API_VERSION` | Versão da Graph API. Padrão: `v25.0`. |
-| `TOKEN_ENC_KEY` | **Obrigatória.** Chave AES-256 (64 caracteres hex) que cifra o token da Meta de cada cliente. Gere com `openssl rand -hex 32`. Sem ela o app não sobe. Trocar a chave invalida os tokens salvos. |
+| `WHATSAPP_TOKEN` | Token permanente de usuário do sistema do Business Manager, com acesso às contas WhatsApp dos clientes. É o único token usado nas chamadas à Meta (não fica no banco nem no painel). Sem ela o app sobe, mas testar conexão, listar modelos e enviar de verdade respondem "Token da Meta não configurado no servidor." e campanhas reais em andamento são pausadas. |
 | `META_GRAPH_URL` | Opcional. Substitui a URL base da Graph API (usado nos testes). |
 | `WORKER_TICK_MS` | Opcional. Intervalo da fila de envio em ms. Padrão: `700` (uma mensagem por vez). |
 | `META_TIMEOUT_MS` | Opcional. Timeout das chamadas de envio/upload à Meta em ms. Padrão: `15000`. Sem resposta, a mensagem vira "Verificar na Meta" e não é reenviada. |

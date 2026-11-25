@@ -10,7 +10,7 @@ const DB = process.env.TEST_DATABASE_URL;
 const PORT = '3041', base = 'http://127.0.0.1:' + PORT;
 const ADMIN = { email: 'admin@teste.local', password: 'senha-admin-123' };
 const opts = { skip: DB ? false : 'TEST_DATABASE_URL não definida' };
-const TOKEN_A = 'EAAtoken-campanha-A-1a2b', TOKEN_B = 'EAAtoken-campanha-B-3c4d';
+const TOKEN_ENV = 'EAAtoken-sistema-campanha-1a2b';
 let child, pg, graph, logs = '', ids = {}, sendMode = 'ok', metaSeq = 0;
 const calls = [];
 
@@ -40,6 +40,7 @@ function startGraph() {
       try { call.json = JSON.parse(raw); } catch {}
       calls.push(call);
       const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+      if (req.headers.authorization !== 'Bearer ' + TOKEN_ENV) return send(401, { error: { code: 190, message: 'Error validating access token' } });
       if (url.pathname.endsWith('/message_templates')) return send(200, { data: TEMPLATES });
       if (req.method === 'POST' && url.pathname.endsWith('/media')) return send(200, { id: 'MEDIA-1' });
       if (req.method === 'POST' && url.pathname.endsWith('/messages')) {
@@ -54,8 +55,11 @@ function startGraph() {
   return new Promise(r => graph.listen(0, '127.0.0.1', r));
 }
 
-function startServer() {
-  child = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT, DATABASE_URL: DB, NODE_ENV: 'test', ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, TOKEN_ENC_KEY: 'c'.repeat(64), META_GRAPH_URL: `http://127.0.0.1:${graph.address().port}`, WORKER_TICK_MS: '40', META_TIMEOUT_MS: '300' }, stdio: ['ignore', 'pipe', 'pipe'] });
+function startServer({ token = TOKEN_ENV } = {}) {
+  const env = { ...process.env, PORT, DATABASE_URL: DB, NODE_ENV: 'test', ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, META_GRAPH_URL: `http://127.0.0.1:${graph.address().port}`, WORKER_TICK_MS: '40', META_TIMEOUT_MS: '300' };
+  delete env.WHATSAPP_TOKEN;
+  if (token) env.WHATSAPP_TOKEN = token;
+  child = spawn(process.execPath, ['src/server.js'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stderr.on('data', d => { logs += d; process.stderr.write(d); });
   child.stdout.on('data', d => { logs += d; });
   return new Promise((resolve, reject) => {
@@ -112,12 +116,12 @@ before(async () => {
   await pg.query('truncate tenants, users, sessions, connections, campaigns, messages, optouts, webhook_events, inbound_messages restart identity cascade');
   await startGraph();
   await startServer();
-  const admin = (await call('/api/login', { body: ADMIN })).cookie;
-  for (const [t, phone, waba, token] of [['A', '111', '222', TOKEN_A], ['B', '333', '444', TOKEN_B]]) {
+  const admin = ids.admin = (await call('/api/login', { body: ADMIN })).cookie;
+  for (const [t, phone, waba] of [['A', '111', '222'], ['B', '333', '444']]) {
     const tenant = await call('/api/admin/tenants', { cookie: admin, body: { name: 'Cliente ' + t } });
     ids[t] = tenant.data.id;
     await call('/api/admin/users', { cookie: admin, body: { tenantId: ids[t], email: `${t}@c.com`, password: 'senha-teste-1' } });
-    await call(`/api/admin/tenants/${ids[t]}/connection`, { cookie: admin, body: { phoneId: phone, wabaId: waba, token } });
+    await call(`/api/admin/tenants/${ids[t]}/connection`, { cookie: admin, body: { phoneId: phone, wabaId: waba } });
     ids[t.toLowerCase()] = (await call('/api/login', { body: { email: `${t}@c.com`, password: 'senha-teste-1' } })).cookie;
   }
 });
@@ -137,14 +141,14 @@ test('payload exato do template (a): upload da imagem + header, body, url e copy
   assert.deepEqual(row.mapping, promoMapping); assert.equal(row.template_snapshot.name, 'promo');
 
   const media = calls.find(c => c.path === '/111/media');
-  assert.equal(media.auth, 'Bearer ' + TOKEN_A);
+  assert.equal(media.auth, 'Bearer ' + TOKEN_ENV);
   assert.match(media.raw, /name="messaging_product"\r\n\r\nwhatsapp/);
   assert.match(media.raw, /name="type"\r\n\r\nimage\/png/);
   assert.match(media.raw, /name="file"; filename="imagem.png"\r\nContent-Type: image\/png/);
 
   await waitFor(async () => (await campaignStatus(r.data.id)) === 'completed');
   const sent = calls.filter(c => c.path === '/111/messages');
-  assert.equal(sent.length, 1); assert.equal(sent[0].auth, 'Bearer ' + TOKEN_A);
+  assert.equal(sent.length, 1); assert.equal(sent[0].auth, 'Bearer ' + TOKEN_ENV);
   assert.deepEqual(sent[0].json, { messaging_product: 'whatsapp', to: '5521999990001', type: 'template', template: { name: 'promo', language: { code: 'pt_BR' }, components: [
     { type: 'header', parameters: [{ type: 'image', image: { id: 'MEDIA-1' } }] },
     { type: 'body', parameters: [{ type: 'text', text: 'Ana' }, { type: 'text', text: '31/12' }] },
@@ -324,6 +328,34 @@ test('reinício: processing vira uncertain e campanha running continua sendo pro
 });
 
 test('logs não têm telefone, valores nem token', opts, async () => {
-  for (const s of [TOKEN_A, TOKEN_B, '5521999990001', '21999990001', 'CUPOM10', 'abc123', 'Bia Souza'])
+  for (const s of [TOKEN_ENV, '5521999990001', '21999990001', 'CUPOM10', 'abc123', 'Bia Souza'])
     assert.ok(!logs.includes(s), 'vazou nos logs: ' + s.slice(0, 6));
+});
+
+test('sem WHATSAPP_TOKEN: app sobe, erros claros e campanha real em andamento é pausada sem tocar na mensagem', opts, async () => {
+  const NO_TOKEN = 'Token da Meta não configurado no servidor.';
+  await stopServer();
+  const id = await insertCampaign(ids.A, { mode: 'real', status: 'running', phones: ['5521999990090'] });
+  const simId = await insertCampaign(ids.A, { status: 'running', phones: ['5521999990091'] });
+  calls.length = 0; logs = '';
+  await startServer({ token: '' });
+  assert.equal((await call('/health')).status, 200);
+  await waitFor(async () => (await campaignStatus(id)) === 'paused');
+  const [m] = await q('select status, error, updated_at, meta_id from messages where campaign_id = $1', [id]);
+  assert.deepEqual(m, { status: 'pending', error: null, updated_at: null, meta_id: null });
+  assert.match(logs, new RegExp(`campanha ${id} pausada: ${NO_TOKEN}`));
+  await waitFor(async () => (await campaignStatus(simId)) === 'completed');
+  assert.deepEqual((await msgs(simId)).map(x => x.status), ['simulated'], 'simulação já criada segue funcionando');
+
+  const test = await call(`/api/admin/tenants/${ids.A}/connection/test`, { cookie: ids.admin, body: {} });
+  assert.deepEqual(test.data, { ok: false, error: NO_TOKEN });
+  const tpl = await call('/api/templates', { cookie: ids.a });
+  assert.equal(tpl.status, 503); assert.equal(tpl.data.error, NO_TOKEN);
+  const adminTpl = await call(`/api/admin/tenants/${ids.A}/templates`, { cookie: ids.admin });
+  assert.equal(adminTpl.data.error, NO_TOKEN);
+  const real = await call('/api/campaigns', { cookie: ids.a, body: promo() });
+  assert.equal(real.status, 503); assert.equal(real.data.error, NO_TOKEN);
+  assert.equal(calls.length, 0, 'nenhuma chamada à Graph sem token');
+  await stopServer();
+  await startServer();
 });

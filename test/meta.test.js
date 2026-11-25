@@ -30,8 +30,11 @@ before(async () => {
 });
 after(() => server.close());
 
-test('testConnection ok devolve número, nome e qualidade', async () => {
-  const r = await meta.testConnection({ phoneId: '111', wabaId: '222', token: 'tok-ok' });
+const useToken = t => { if (t === undefined) delete process.env.WHATSAPP_TOKEN; else process.env.WHATSAPP_TOKEN = t; };
+
+test('testConnection ok devolve número, nome e qualidade (token da env, com trim)', async () => {
+  useToken('  tok-ok \n');
+  const r = await meta.testConnection({ phoneId: '111', wabaId: '222' });
   assert.deepEqual(r, { ok: true, displayPhone: '+55 21 99999-0000', verifiedName: 'Loja A', quality: 'GREEN' });
   const last = calls.slice(-2);
   assert.equal(last[0].query.fields, 'display_phone_number,verified_name,quality_rating');
@@ -40,23 +43,41 @@ test('testConnection ok devolve número, nome e qualidade', async () => {
 });
 
 test('testConnection com erro 190 e erro de permissão', async () => {
-  assert.deepEqual(await meta.testConnection({ phoneId: '111', wabaId: '222', token: 'expirado' }), { ok: false, error: 'Token inválido ou expirado.' });
-  const perm = await meta.testConnection({ phoneId: '111', wabaId: '222', token: 'sem-permissao' });
+  useToken('expirado');
+  assert.deepEqual(await meta.testConnection({ phoneId: '111', wabaId: '222' }), { ok: false, error: 'Token inválido ou expirado.' });
+  useToken('sem-permissao');
+  const perm = await meta.testConnection({ phoneId: '111', wabaId: '222' });
   assert.equal(perm.ok, false); assert.match(perm.error, /sem permissão/);
-  const other = await meta.testConnection({ phoneId: '999', wabaId: '222', token: 'tok-ok' });
+  useToken('tok-ok');
+  const other = await meta.testConnection({ phoneId: '999', wabaId: '222' });
   assert.deepEqual(other, { ok: false, error: 'Objeto não existe' });
 });
 
 test('listTemplates pede só aprovados e segue a paginação', async () => {
   calls.length = 0;
-  const list = await meta.listTemplates({ wabaId: '222', token: 'tok-ok' });
+  useToken('tok-ok');
+  const list = await meta.listTemplates({ wabaId: '222' });
   assert.deepEqual(list.map(t => t.name), ['a', 'b', 'c', 'd']);
   assert.equal(calls.length, 3);
   assert.equal(calls[0].query.status, 'APPROVED');
   assert.equal(calls[0].query.fields, 'name,language,status,category,components,parameter_format');
   assert.equal(calls[0].query.limit, '100');
   assert.ok(calls.every(c => c.auth === 'Bearer tok-ok'));
-  await assert.rejects(meta.listTemplates({ wabaId: '222', token: 'expirado' }), { message: 'Token inválido ou expirado.' });
+  useToken('expirado');
+  await assert.rejects(meta.listTemplates({ wabaId: '222' }), { message: 'Token inválido ou expirado.' });
+});
+
+test('sem WHATSAPP_TOKEN: erro claro e nenhuma chamada à Graph', async () => {
+  for (const t of [undefined, '   ']) {
+    useToken(t); calls.length = 0;
+    assert.deepEqual(await meta.testConnection({ phoneId: '111', wabaId: '222' }), { ok: false, error: 'Token da Meta não configurado no servidor.' });
+    await assert.rejects(meta.listTemplates({ wabaId: '222' }), { message: 'Token da Meta não configurado no servidor.', noToken: true });
+    await assert.rejects(meta.uploadMedia({ phoneId: '111', buffer: Buffer.from('x'), mimeType: 'image/png' }), { noToken: true });
+    const r = await meta.sendTemplate({ phoneId: '111', to: '1', template: { name: 's', language: 'en', header: { type: 'none' }, body: { variables: [] }, buttons: [] } });
+    assert.equal(r.ok, false); assert.equal(r.error, 'Token da Meta não configurado no servidor.');
+    assert.equal(calls.length, 0);
+  }
+  useToken('tok-ok');
 });
 
 const { parseTemplate } = require('../src/templates');

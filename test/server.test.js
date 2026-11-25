@@ -13,18 +13,16 @@ const ADMIN = { email: 'admin@teste.local', password: 'senha-admin-123' };
 const SECRET = 'segredo-de-teste';
 const opts = { skip: DB ? false : 'TEST_DATABASE_URL não definida' };
 let child, pg, ids = {}, graph, logs = '';
-const TOKEN_A = 'EAAtoken-do-cliente-A-9f3c';
-const TOKEN_A2 = 'EAAtoken-novo-do-A-77ab';
-const TOKEN_BAD = 'EAAtoken-expirado-B-0000';
+const TOKEN_ENV = 'EAAtoken-do-sistema-9f3c';
 const graphCalls = [];
 
-// Graph falsa: phone 111/waba 222 do cliente A; TOKEN_BAD responde 190.
+// Graph falsa: só aceita o token da env; phone 333/waba 444 respondem 190 (token sem acesso).
 function startGraph() {
   graph = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     graphCalls.push({ path: url.pathname, auth: req.headers.authorization, after: url.searchParams.get('after') });
     const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
-    if (req.headers.authorization === 'Bearer ' + TOKEN_BAD) return send(401, { error: { code: 190, message: 'Error validating access token' } });
+    if (req.headers.authorization !== 'Bearer ' + TOKEN_ENV || /\/(333|444)(\/|$)/.test(url.pathname)) return send(401, { error: { code: 190, message: 'Error validating access token' } });
     if (/^\/\d+$/.test(url.pathname)) return send(200, { display_phone_number: '+55 21 99999-0000', verified_name: 'Loja A', quality_rating: 'GREEN' });
     if (url.pathname.endsWith('/message_templates')) {
       if (url.searchParams.get('limit') === '1') return send(200, { data: [] });
@@ -64,7 +62,7 @@ before(async () => {
   await pg.connect();
   await pg.query('truncate tenants, users, sessions, connections, campaigns, messages, optouts, webhook_events, inbound_messages restart identity cascade');
   await startGraph();
-  child = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT, DATABASE_URL: DB, NODE_ENV: 'test', ADMIN_EMAIL: 'Admin@Teste.local', ADMIN_PASSWORD: ADMIN.password, META_APP_SECRET: SECRET, TOKEN_ENC_KEY: 'b'.repeat(64), META_GRAPH_URL: `http://127.0.0.1:${graph.address().port}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT, DATABASE_URL: DB, NODE_ENV: 'test', ADMIN_EMAIL: 'Admin@Teste.local', ADMIN_PASSWORD: ADMIN.password, META_APP_SECRET: SECRET, WHATSAPP_TOKEN: ` ${TOKEN_ENV} `, META_GRAPH_URL: `http://127.0.0.1:${graph.address().port}` }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stderr.on('data', d => { logs += d; process.stderr.write(d); });
   await new Promise((resolve, reject) => {
     child.stdout.on('data', d => { logs += d; if (d.toString().includes('ouvindo')) resolve(); });
@@ -182,7 +180,7 @@ test('webhook: read atualiza a mensagem certa; delivered depois não rebaixa; fa
 });
 
 test('webhook: SAIR do phone_id do cliente A cria opt-out só no A', opts, async () => {
-  await pg.query(`insert into connections (tenant_id, phone_id, waba_id, token_enc) values ($1, 'PHONE-A', 'W', 'x')`, [ids.A]);
+  await pg.query(`insert into connections (tenant_id, phone_id, waba_id) values ($1, 'PHONE-A', 'W')`, [ids.A]);
   const msg = (id, phoneId, text) => wa(phoneId, { messages: [{ id, from: '5521988887777', type: 'text', text: { body: text } }] });
   assert.equal(await webhook(msg('wamid.in1', 'PHONE-A', '  sair ')), 200);
   assert.equal(await webhook(msg('wamid.in1', 'PHONE-A', '  sair ')), 200);
@@ -195,41 +193,45 @@ test('webhook: SAIR do phone_id do cliente A cria opt-out só no A', opts, async
   assert.equal((await call('/api/optouts', { cookie: ids.b })).data.length, 0);
 });
 
-test('conexão: salva cifrada, nunca devolve o token, mantém token com campo vazio', opts, async () => {
+test('migration 002 aplicada: connections não tem mais token_enc', opts, async () => {
+  const applied = await pg.query(`select name from schema_migrations where name = '002_remove_token_conexao.sql'`);
+  assert.equal(applied.rowCount, 1);
+  const cols = (await pg.query(`select column_name from information_schema.columns where table_name = 'connections' order by ordinal_position`)).rows.map(r => r.column_name);
+  assert.deepEqual(cols, ['tenant_id', 'phone_id', 'waba_id', 'updated_at']);
+});
+
+test('conexão: só phone_id e waba_id; campo token é ignorado e nunca volta', opts, async () => {
   const c = ids.admin;
-  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c, body: { phoneId: '12a', wabaId: '222', token: TOKEN_A } })).status, 400);
-  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c, body: { phoneId: '111', wabaId: '2-2', token: TOKEN_A } })).status, 400);
-  assert.equal((await call(`/api/admin/tenants/${ids.B}/connection`, { cookie: c, body: { phoneId: '333', wabaId: '444' } })).status, 400, 'sem token e sem conexão');
-  const saved = await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c, body: { phoneId: '111', wabaId: '222', token: TOKEN_A } });
+  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c, body: { phoneId: '12a', wabaId: '222' } })).status, 400);
+  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c, body: { phoneId: '111', wabaId: '2-2' } })).status, 400);
+  const saved = await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c, body: { phoneId: '111', wabaId: '222', token: 'EAAtoken-enviado-no-form-1234' } });
   assert.equal(saved.status, 200);
-  assert.deepEqual({ ...saved.data, updatedAt: undefined }, { phoneId: '111', wabaId: '222', tokenLast4: '9f3c', updatedAt: undefined });
-  const row = (await pg.query('select token_enc from connections where tenant_id = $1', [ids.A])).rows[0];
-  assert.match(row.token_enc, /^v1:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/);
-  assert.ok(!row.token_enc.includes(TOKEN_A) && !row.token_enc.includes('cliente-A'));
+  assert.deepEqual(Object.keys(saved.data).sort(), ['phoneId', 'updatedAt', 'wabaId']);
+  assert.equal(saved.data.phoneId, '111'); assert.equal(saved.data.wabaId, '222');
   const got = await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c });
-  assert.equal(got.data.tokenLast4, '9f3c'); assert.ok(!JSON.stringify(got.data).includes(TOKEN_A));
-  // Campo vazio mantém o token atual.
-  await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: c, body: { phoneId: '111', wabaId: '222', token: '' } });
-  assert.equal((await pg.query('select token_enc from connections where tenant_id = $1', [ids.A])).rows[0].token_enc, row.token_enc);
+  assert.deepEqual(Object.keys(got.data).sort(), ['phoneId', 'updatedAt', 'wabaId']);
+  assert.ok(!JSON.stringify([saved.data, got.data]).includes('1234'));
+  const row = (await pg.query('select * from connections where tenant_id = $1', [ids.A])).rows[0];
+  assert.ok(!JSON.stringify(row).includes('EAAtoken'));
   const tenants = await call('/api/admin/tenants', { cookie: c });
   assert.equal(tenants.data.find(t => t.id === ids.A).has_connection, true);
 });
 
 test('conexão: phone_id já usado por outro cliente dá erro', opts, async () => {
-  const r = await call(`/api/admin/tenants/${ids.B}/connection`, { cookie: ids.admin, body: { phoneId: '111', wabaId: '555', token: TOKEN_BAD } });
+  const r = await call(`/api/admin/tenants/${ids.B}/connection`, { cookie: ids.admin, body: { phoneId: '111', wabaId: '555' } });
   assert.equal(r.status, 409); assert.equal(r.data.error, 'Este Phone number ID já está conectado a outro cliente.');
   assert.equal((await pg.query('select count(*)::int n from connections where tenant_id = $1', [ids.B])).rows[0].n, 0);
 });
 
 test('cliente não acessa rotas de conexão do admin', opts, async () => {
   assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.a })).status, 403);
-  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.a, body: { phoneId: '1', wabaId: '2', token: 'x' } })).status, 403);
+  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.a, body: { phoneId: '1', wabaId: '2' } })).status, 403);
   assert.equal((await call(`/api/admin/tenants/${ids.A}/connection/test`, { cookie: ids.a, body: {} })).status, 403);
   assert.equal((await call(`/api/admin/tenants/${ids.A}/templates`, { cookie: ids.a })).status, 403);
   assert.equal((await call('/api/templates', { cookie: ids.admin })).status, 403);
 });
 
-test('/api/templates: A usa a conexão do A (com cache); B sem conexão recebe 409', opts, async () => {
+test('/api/templates: A usa o token da env (com cache); B sem conexão recebe 409', opts, async () => {
   const noConn = await call('/api/templates', { cookie: ids.b });
   assert.equal(noConn.status, 409); assert.equal(noConn.data.error, 'Conta WhatsApp ainda não conectada. Fale com o suporte.');
   graphCalls.length = 0;
@@ -238,23 +240,25 @@ test('/api/templates: A usa a conexão do A (com cache); B sem conexão recebe 4
   assert.deepEqual(r.data.map(t => [t.name, t.supported]), [['promo', true], ['video', false]]);
   assert.deepEqual(r.data[0].body.variables, ['1', '2']); assert.equal(r.data[0].header.type, 'image');
   assert.deepEqual(graphCalls.map(g => [g.path, g.after]), [['/222/message_templates', null], ['/222/message_templates', 'P2']]);
-  assert.ok(graphCalls.every(g => g.auth === 'Bearer ' + TOKEN_A));
+  assert.ok(graphCalls.every(g => g.auth === 'Bearer ' + TOKEN_ENV));
   assert.equal((await call('/api/templates', { cookie: ids.a })).status, 200);
   assert.equal(graphCalls.length, 2, 'segunda chamada vem do cache');
-  // Trocar o token limpa o cache e passa a usar o novo.
-  await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.admin, body: { phoneId: '111', wabaId: '222', token: TOKEN_A2 } });
+  // Salvar a conexão limpa o cache.
+  await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.admin, body: { phoneId: '111', wabaId: '222' } });
   graphCalls.length = 0;
   await call('/api/templates', { cookie: ids.a });
-  assert.ok(graphCalls.length > 0 && graphCalls.every(g => g.auth === 'Bearer ' + TOKEN_A2));
+  assert.ok(graphCalls.length > 0 && graphCalls.every(g => g.auth === 'Bearer ' + TOKEN_ENV));
 });
 
 test('test connection ok e com erro 190; templates do admin', opts, async () => {
+  graphCalls.length = 0;
   const ok = await call(`/api/admin/tenants/${ids.A}/connection/test`, { cookie: ids.admin, body: {} });
   assert.deepEqual(ok.data, { ok: true, displayPhone: '+55 21 99999-0000', verifiedName: 'Loja A', quality: 'GREEN' });
+  assert.ok(graphCalls.length === 2 && graphCalls.every(g => g.auth === 'Bearer ' + TOKEN_ENV));
   const adminList = await call(`/api/admin/tenants/${ids.A}/templates`, { cookie: ids.admin });
   assert.deepEqual(adminList.data.map(t => t.name), ['promo', 'video']);
   assert.equal((await call(`/api/admin/tenants/${ids.B}/connection/test`, { cookie: ids.admin, body: {} })).status, 409);
-  assert.equal((await call(`/api/admin/tenants/${ids.B}/connection`, { cookie: ids.admin, body: { phoneId: '333', wabaId: '444', token: TOKEN_BAD } })).status, 200);
+  assert.equal((await call(`/api/admin/tenants/${ids.B}/connection`, { cookie: ids.admin, body: { phoneId: '333', wabaId: '444' } })).status, 200);
   const bad = await call(`/api/admin/tenants/${ids.B}/connection/test`, { cookie: ids.admin, body: {} });
   assert.deepEqual(bad.data, { ok: false, error: 'Token inválido ou expirado.' });
   const badList = await call('/api/templates', { cookie: ids.b });
@@ -268,8 +272,9 @@ test('token nunca aparece nas respostas nem nos logs', opts, async () => {
     bodies.push((await call(`/api/admin/tenants/${t}/connection/test`, { cookie: ids.admin, body: {} })).data);
   }
   bodies.push((await call('/api/admin/tenants', { cookie: ids.admin })).data);
+  bodies.push((await call('/api/templates', { cookie: ids.a })).data);
   const all = JSON.stringify(bodies) + logs;
-  for (const tok of [TOKEN_A, TOKEN_A2, TOKEN_BAD]) assert.ok(!all.includes(tok), 'vazou ' + tok.slice(-4));
+  assert.ok(!all.includes(TOKEN_ENV) && !all.includes('9f3c'), 'vazou o token');
 });
 
 test('admin redefine senha e derruba as sessões do usuário', opts, async () => {

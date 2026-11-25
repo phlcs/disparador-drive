@@ -3,13 +3,10 @@ const express = require('express');
 const path = require('node:path');
 const pool = require('./db/pool');
 const auth = require('./auth');
-const tokenCrypto = require('./crypto');
 const meta = require('./meta');
 const { parseTemplates } = require('./templates');
 const { parseCSV, templateSlots, checkMapping, rowValues } = require('./domain');
 const worker = require('./worker')(pool);
-
-try { tokenCrypto.getKey(); } catch (err) { console.error('Erro de configuração:', err.message); process.exit(1); }
 
 const app = express();
 app.disable('x-powered-by');
@@ -20,14 +17,13 @@ const isId = v => /^\d{1,18}$/.test(String(v));
 const isMetaId = v => typeof v === 'string' && /^\d{1,30}$/.test(v);
 
 async function getConnection(tenantId) {
-  const { rows } = await pool.query('select phone_id, waba_id, token_enc, updated_at from connections where tenant_id = $1', [tenantId]);
+  const { rows } = await pool.query('select phone_id, waba_id, updated_at from connections where tenant_id = $1', [tenantId]);
   if (!rows[0]) return null;
   const c = rows[0];
-  return { phoneId: c.phone_id, wabaId: c.waba_id, token: tokenCrypto.decrypt(c.token_enc), updatedAt: c.updated_at };
+  return { phoneId: c.phone_id, wabaId: c.waba_id, updatedAt: c.updated_at };
 }
-const publicConnection = c => (c ? { phoneId: c.phoneId, wabaId: c.wabaId, tokenLast4: tokenCrypto.last4(c.token), updatedAt: c.updatedAt } : null);
 const metaFail = (res, err) => {
-  if (err instanceof meta.MetaError) return res.status(502).json({ error: err.message });
+  if (err instanceof meta.MetaError) return res.status(err.noToken ? 503 : 502).json({ error: err.message });
   throw err;
 };
 
@@ -146,7 +142,7 @@ async function analyzeCampaign(tenantId, b) {
   if (!conn) return fail(NO_CONNECTION, 409);
   let list;
   try { list = await tenantTemplates(tenantId, conn); } catch (err) {
-    if (err instanceof meta.MetaError) return fail(err.message, 502);
+    if (err instanceof meta.MetaError) return fail(err.message, err.noToken ? 503 : 502);
     throw err;
   }
   const template = list.find(t => t.name === b.templateName && t.language === b.language);
@@ -195,6 +191,7 @@ app.post('/api/campaigns', auth.requireTenant, wrap(async (req, res) => {
   const existing = await findByKey(tenantId, requestKey);
   if (existing) return res.json(existing);
   if (b.consent !== true) return res.status(400).json({ error: 'Confirme que os contatos autorizaram receber mensagens.' });
+  if (b.mode === 'real' && !meta.metaToken()) return res.status(503).json({ error: meta.NO_TOKEN });
   if (b.mode === 'real' && b.confirmReal !== true) return res.status(400).json({ error: 'Confirme que entende que mensagens reais serão enviadas.' });
 
   const a = await analyzeCampaign(tenantId, { ...b, hasImage: b.image != null });
@@ -206,7 +203,7 @@ app.post('/api/campaigns', auth.requireTenant, wrap(async (req, res) => {
     const image = decodeImage(b.image);
     if (image.error) return res.status(400).json({ error: image.error });
     if (a.mode === 'real') {
-      try { mediaId = await meta.uploadMedia({ phoneId: a.conn.phoneId, token: a.conn.token, ...image }); } catch (err) { return metaFail(res, err); }
+      try { mediaId = await meta.uploadMedia({ phoneId: a.conn.phoneId, ...image }); } catch (err) { return metaFail(res, err); }
     }
   }
 
@@ -363,35 +360,27 @@ const tenantExists = async id => isId(id) && (await pool.query('select 1 from te
 
 admin.get('/tenants/:id/connection', wrap(async (req, res) => {
   if (!(await tenantExists(req.params.id))) return bad(res, 'Cliente não encontrado.', 404);
-  res.json(publicConnection(await getConnection(req.params.id)));
+  res.json(await getConnection(req.params.id));
 }));
 
 admin.post('/tenants/:id/connection', wrap(async (req, res) => {
   if (!(await tenantExists(req.params.id))) return bad(res, 'Cliente não encontrado.', 404);
   const phoneId = String(req.body?.phoneId ?? '').trim();
   const wabaId = String(req.body?.wabaId ?? '').trim();
-  const token = String(req.body?.token ?? '').trim();
   if (!isMetaId(phoneId)) return bad(res, 'Phone number ID inválido: use só dígitos.');
   if (!isMetaId(wabaId)) return bad(res, 'WABA ID inválido: use só dígitos.');
-  if (token && (token.length > 2000 || /\s/.test(token))) return bad(res, 'Token inválido.');
   try {
-    if (token) {
-      await pool.query(
-        `insert into connections (tenant_id, phone_id, waba_id, token_enc) values ($1, $2, $3, $4)
-         on conflict (tenant_id) do update set phone_id = excluded.phone_id, waba_id = excluded.waba_id,
-           token_enc = excluded.token_enc, updated_at = now()`,
-        [req.params.id, phoneId, wabaId, tokenCrypto.encrypt(token)]
-      );
-    } else {
-      const r = await pool.query('update connections set phone_id = $2, waba_id = $3, updated_at = now() where tenant_id = $1', [req.params.id, phoneId, wabaId]);
-      if (!r.rowCount) return bad(res, 'Informe o token.');
-    }
+    await pool.query(
+      `insert into connections (tenant_id, phone_id, waba_id) values ($1, $2, $3)
+       on conflict (tenant_id) do update set phone_id = excluded.phone_id, waba_id = excluded.waba_id, updated_at = now()`,
+      [req.params.id, phoneId, wabaId]
+    );
   } catch (err) {
     if (err.code === '23505') return bad(res, 'Este Phone number ID já está conectado a outro cliente.', 409);
     throw err;
   }
   templateCache.delete(String(req.params.id));
-  res.json(publicConnection(await getConnection(req.params.id)));
+  res.json(await getConnection(req.params.id));
 }));
 
 admin.post('/tenants/:id/connection/test', wrap(async (req, res) => {

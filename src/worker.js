@@ -1,7 +1,6 @@
 'use strict';
 // Fila de envio no mesmo processo: uma mensagem por vez. Nunca reenvia sozinha.
 // Logs: só id da campanha, id da mensagem e código de erro (nunca telefone, valores ou token).
-const tokenCrypto = require('./crypto');
 const meta = require('./meta');
 const { rowValues } = require('./domain');
 
@@ -43,7 +42,14 @@ module.exports = function createWorker(pool) {
       if (opted.rowCount) { await set('blocked', 'Contato descadastrado.'); await client.query('commit'); return null; }
       if (m.mode === 'simulation') { await set('simulated'); await client.query('commit'); return null; }
 
-      const conn = (await client.query('select phone_id, token_enc from connections where tenant_id = $1', [m.tenant_id])).rows[0];
+      if (!meta.metaToken()) {
+        // Sem token no servidor: pausa sem tocar na mensagem (nada foi enviado).
+        await client.query(`update campaigns set status = 'paused' where id = $1 and status = 'running'`, [m.campaign_id]);
+        await client.query('commit');
+        console.log(`Fila: campanha ${m.campaign_id} pausada: ${meta.NO_TOKEN}`);
+        return null;
+      }
+      const conn = (await client.query('select phone_id from connections where tenant_id = $1', [m.tenant_id])).rows[0];
       if (!conn || conn.phone_id !== m.phone_id) {
         // Conexão sumiu ou mudou de número: pausa sem tocar na mensagem (nada foi enviado).
         await client.query(`update campaigns set status = 'paused' where id = $1 and status = 'running'`, [m.campaign_id]);
@@ -53,7 +59,7 @@ module.exports = function createWorker(pool) {
       }
       await set('processing');
       await client.query('commit');
-      return { ...m, token: tokenCrypto.decrypt(conn.token_enc) };
+      return m;
     } catch (err) {
       await client.query('rollback').catch(() => {});
       throw err;
@@ -67,7 +73,7 @@ module.exports = function createWorker(pool) {
     const v = rowValues(template, m.mapping, m.data);
     let r;
     if (v.reason) r = { ok: false, code: null, error: v.reason, uncertain: false };
-    else r = await meta.sendTemplate({ phoneId: m.phone_id, token: m.token, to: m.phone, template, values: v.values, headerMediaId: m.header_media_id });
+    else r = await meta.sendTemplate({ phoneId: m.phone_id, to: m.phone, template, values: v.values, headerMediaId: m.header_media_id });
 
     if (r.ok) {
       await pool.query(`update messages set status = 'accepted', meta_id = $2, error = null, updated_at = now() where id = $1`, [m.id, r.metaId]);

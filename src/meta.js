@@ -7,6 +7,15 @@ const base = () => (process.env.META_GRAPH_URL || `https://graph.facebook.com/${
 
 class MetaError extends Error {}
 
+// Único ponto de leitura do token da Meta (token permanente do usuário do sistema).
+const NO_TOKEN = 'Token da Meta não configurado no servidor.';
+const metaToken = () => String(process.env.WHATSAPP_TOKEN || '').trim();
+function requireToken() {
+  const token = metaToken();
+  if (!token) throw Object.assign(new MetaError(NO_TOKEN), { noToken: true });
+  return token;
+}
+
 function friendlyError(err) {
   const e = err.response?.data?.error;
   if (!e) {
@@ -21,7 +30,8 @@ function friendlyError(err) {
   return String(e.message || 'Erro na Meta.').slice(0, 200);
 }
 
-async function get(url, token, params) {
+async function get(url, params) {
+  const token = requireToken();
   try {
     const r = await axios.get(url, { params, headers: { Authorization: `Bearer ${token}` }, timeout: 10000 });
     return r.data;
@@ -30,10 +40,10 @@ async function get(url, token, params) {
   }
 }
 
-async function testConnection({ phoneId, wabaId, token }) {
+async function testConnection({ phoneId, wabaId }) {
   try {
-    const phone = await get(`${base()}/${phoneId}`, token, { fields: 'display_phone_number,verified_name,quality_rating' });
-    await get(`${base()}/${wabaId}/message_templates`, token, { limit: 1 });
+    const phone = await get(`${base()}/${phoneId}`, { fields: 'display_phone_number,verified_name,quality_rating' });
+    await get(`${base()}/${wabaId}/message_templates`, { limit: 1 });
     return { ok: true, displayPhone: phone.display_phone_number || null, verifiedName: phone.verified_name || null, quality: phone.quality_rating || null };
   } catch (err) {
     if (err instanceof MetaError) return { ok: false, error: err.message };
@@ -41,10 +51,10 @@ async function testConnection({ phoneId, wabaId, token }) {
   }
 }
 
-async function listTemplates({ wabaId, token }) {
+async function listTemplates({ wabaId }) {
   const origin = new URL(base()).origin;
   const all = [];
-  let page = await get(`${base()}/${wabaId}/message_templates`, token, {
+  let page = await get(`${base()}/${wabaId}/message_templates`, {
     status: 'APPROVED', fields: 'name,language,status,category,components,parameter_format', limit: 100,
   });
   for (let i = 1; ; i++) {
@@ -52,7 +62,7 @@ async function listTemplates({ wabaId, token }) {
     const next = page?.paging?.next;
     // Só segue a paginação no mesmo host da Graph, para o token não vazar.
     if (!next || i >= MAX_PAGES || new URL(next).origin !== origin) break;
-    page = await get(next, token);
+    page = await get(next);
   }
   return all;
 }
@@ -60,7 +70,8 @@ async function listTemplates({ wabaId, token }) {
 const timeoutMs = () => Number(process.env.META_TIMEOUT_MS) || 15000;
 
 // Sobe a imagem do cabeçalho e devolve o id da mídia.
-async function uploadMedia({ phoneId, token, buffer, mimeType }) {
+async function uploadMedia({ phoneId, buffer, mimeType }) {
+  const token = requireToken();
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
   form.append('type', mimeType);
@@ -105,7 +116,9 @@ function sendErrorMessage(e, status) {
 }
 
 // Envia um modelo. uncertain=true quando a Meta não respondeu (timeout/rede): pode ou não ter saído.
-async function sendTemplate({ phoneId, token, to, template, values, headerMediaId }) {
+async function sendTemplate({ phoneId, to, template, values, headerMediaId }) {
+  const token = metaToken();
+  if (!token) return { ok: false, code: null, error: NO_TOKEN, uncertain: false };
   const payload = buildTemplatePayload({ to, template, values, headerMediaId });
   let r;
   try {
@@ -121,4 +134,4 @@ async function sendTemplate({ phoneId, token, to, template, values, headerMediaI
   return { ok: true, metaId: String(metaId) };
 }
 
-module.exports = { testConnection, listTemplates, uploadMedia, buildTemplatePayload, sendTemplate, MetaError };
+module.exports = { NO_TOKEN, metaToken, testConnection, listTemplates, uploadMedia, buildTemplatePayload, sendTemplate, MetaError };
