@@ -58,3 +58,30 @@ test('listTemplates pede só aprovados e segue a paginação', async () => {
   assert.ok(calls.every(c => c.auth === 'Bearer tok-ok'));
   await assert.rejects(meta.listTemplates({ wabaId: '222', token: 'expirado' }), { message: 'Token inválido ou expirado.' });
 });
+
+const { parseTemplate } = require('../src/templates');
+const fixtureA = parseTemplate({ name: 'promo', language: 'pt_BR', parameter_format: 'POSITIONAL', components: [
+  { type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Oi {{1}}, até {{2}}' },
+  { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Ver', url: 'https://l.com/{{1}}' }, { type: 'COPY_CODE' }, { type: 'QUICK_REPLY', text: 'Parar' }] },
+] });
+const fixtureB = parseTemplate({ name: 'boas_vindas', language: 'pt_BR', parameter_format: 'NAMED', components: [
+  { type: 'HEADER', format: 'TEXT', text: 'Novidades da {{loja}}' }, { type: 'BODY', text: 'Olá {{nome}}' },
+  { type: 'BUTTONS', buttons: [{ type: 'PHONE_NUMBER', text: 'Ligar' }] },
+] });
+
+test('buildTemplatePayload: fixture (a) e NAMED (b)', () => {
+  const a = meta.buildTemplatePayload({ to: '5521999990000', template: fixtureA, headerMediaId: 'M1', values: { 'body.1': 'Ana', 'body.2': '31/12', 'button.0': 'x1', 'button.1': 'CUPOM' } });
+  assert.deepEqual(a, { messaging_product: 'whatsapp', to: '5521999990000', type: 'template', template: { name: 'promo', language: { code: 'pt_BR' }, components: [
+    { type: 'header', parameters: [{ type: 'image', image: { id: 'M1' } }] },
+    { type: 'body', parameters: [{ type: 'text', text: 'Ana' }, { type: 'text', text: '31/12' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'x1' }] },
+    { type: 'button', sub_type: 'copy_code', index: '1', parameters: [{ type: 'coupon_code', coupon_code: 'CUPOM' }] },
+  ] } });
+  const b = meta.buildTemplatePayload({ to: '5521999990000', template: fixtureB, values: { 'header.loja': 'Loja X', 'body.nome': 'Bia' } });
+  assert.deepEqual(b.template.components, [
+    { type: 'header', parameters: [{ type: 'text', text: 'Loja X', parameter_name: 'loja' }] },
+    { type: 'body', parameters: [{ type: 'text', text: 'Bia', parameter_name: 'nome' }] },
+  ]);
+  const plain = meta.buildTemplatePayload({ to: '1', template: parseTemplate({ name: 's', language: 'en', components: [{ type: 'BODY', text: 'oi' }] }) });
+  assert.equal(plain.template.components, undefined);
+});

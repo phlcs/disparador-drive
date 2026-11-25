@@ -6,6 +6,8 @@ const auth = require('./auth');
 const tokenCrypto = require('./crypto');
 const meta = require('./meta');
 const { parseTemplates } = require('./templates');
+const { parseCSV, templateSlots, checkMapping, rowValues } = require('./domain');
+const worker = require('./worker')(pool);
 
 try { tokenCrypto.getKey(); } catch (err) { console.error('Erro de configuração:', err.message); process.exit(1); }
 
@@ -52,7 +54,10 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '100kb' }));
+// CSV e imagem da campanha chegam em JSON: só estas rotas aceitam corpo grande.
+const smallJson = express.json({ limit: '100kb' }), bigJson = express.json({ limit: '10mb' });
+const BIG_ROUTES = ['/api/campaigns', '/api/campaigns/preview'];
+app.use((req, res, next) => (req.method === 'POST' && BIG_ROUTES.includes(req.path) ? bigJson : smallJson)(req, res, next));
 app.use(auth.loadSession);
 
 // ---------- Páginas ----------
@@ -72,21 +77,26 @@ app.get('/api/me', auth.requireTenant, (req, res) => {
   res.json({ tenant: { id: s.tenant_id, name: s.tenant_name }, user: { email: s.email } });
 });
 
+const NO_CONNECTION = 'Conta WhatsApp ainda não conectada. Fale com o suporte.';
+async function tenantTemplates(tenantId, c) {
+  const key = String(tenantId);
+  const cached = templateCache.get(key);
+  if (cached && Date.now() - cached.at < TEMPLATE_TTL_MS) return cached.data;
+  const data = parseTemplates(await meta.listTemplates(c));
+  templateCache.set(key, { at: Date.now(), data });
+  return data;
+}
+
 app.get('/api/templates', auth.requireTenant, wrap(async (req, res) => {
-  const tenantId = String(req.session.tenant_id);
-  const cached = templateCache.get(tenantId);
-  if (cached && Date.now() - cached.at < TEMPLATE_TTL_MS) return res.json(cached.data);
-  const c = await getConnection(tenantId);
-  if (!c) return res.status(409).json({ error: 'Conta WhatsApp ainda não conectada. Fale com o suporte.' });
-  try {
-    const data = parseTemplates(await meta.listTemplates(c));
-    templateCache.set(tenantId, { at: Date.now(), data });
-    res.json(data);
-  } catch (err) { metaFail(res, err); }
+  const c = await getConnection(req.session.tenant_id);
+  if (!c) return res.status(409).json({ error: NO_CONNECTION });
+  try { res.json(await tenantTemplates(req.session.tenant_id, c)); } catch (err) { metaFail(res, err); }
 }));
 
-const COUNTS = ['simulated', 'accepted', 'error', 'pending', 'blocked', 'uncertain', 'cancelled']
-  .map(st => `count(m.id) filter (where m.status = '${st}')::int ${st}`).join(', ');
+const COUNTS = [
+  ...['simulated', 'accepted', 'error', 'pending', 'blocked', 'uncertain', 'cancelled'].map(st => `count(m.id) filter (where m.status = '${st}')::int ${st}`),
+  ...['delivered', 'read', 'failed'].map(st => `count(m.id) filter (where m.delivery_status = '${st}')::int ${st}`),
+].join(', ');
 const campaignSql = where => `
   select c.id, c.name, c.mode, c.template_name, c.language, c.status, c.scheduled_at, c.created_at,
          count(m.id)::int total, ${COUNTS}
@@ -109,6 +119,159 @@ app.get('/api/campaigns/:id', auth.requireTenant, wrap(async (req, res) => {
     [rows[0].id, req.session.tenant_id]
   );
   res.json({ campaign: rows[0], messages: messages.rows });
+}));
+
+// ---------- Cliente: criação de campanha ----------
+const MAX_IMAGE = 5 * 1024 * 1024;
+const IMAGE_MAGIC = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47] };
+
+function decodeImage(image) {
+  const mimeType = image?.mimeType;
+  if (!IMAGE_MAGIC[mimeType]) return { error: 'A imagem precisa ser JPG ou PNG.' };
+  if (typeof image.base64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.base64)) return { error: 'Imagem inválida.' };
+  const buffer = Buffer.from(image.base64, 'base64');
+  if (!buffer.length) return { error: 'Imagem inválida.' };
+  if (buffer.length > MAX_IMAGE) return { error: 'A imagem pode ter até 5 MB.' };
+  if (!IMAGE_MAGIC[mimeType].every((byte, i) => buffer[i] === byte)) return { error: 'A imagem precisa ser JPG ou PNG.' };
+  return { buffer, mimeType };
+}
+
+// Valida tudo (modelo, CSV, ligação de variáveis, opt-outs). Usado pelo preview e, de novo, na criação.
+async function analyzeCampaign(tenantId, b) {
+  const fail = (error, status = 400) => ({ fail: { status, error } });
+  const name = String(b.name ?? '').trim();
+  if (!name || name.length > 100) return fail('Informe o nome da campanha (até 100 caracteres).');
+  if (!['simulation', 'real'].includes(b.mode)) return fail('Escolha o modo: simulação ou envio real.');
+  const conn = await getConnection(tenantId);
+  if (!conn) return fail(NO_CONNECTION, 409);
+  let list;
+  try { list = await tenantTemplates(tenantId, conn); } catch (err) {
+    if (err instanceof meta.MetaError) return fail(err.message, 502);
+    throw err;
+  }
+  const template = list.find(t => t.name === b.templateName && t.language === b.language);
+  if (!template) return fail('Modelo não encontrado entre os aprovados da sua conta.');
+  if (!template.supported) return fail(`Modelo não suportado: ${template.unsupportedReason}.`);
+  if (typeof b.csv !== 'string' || !b.csv.trim()) return fail('Envie o CSV com os contatos.');
+  let csv;
+  try { csv = parseCSV(b.csv); } catch (err) { return fail(err.message); }
+
+  const { mapping, missing } = checkMapping(template, b.mapping, csv.headers);
+  const mappingOk = missing.length === 0;
+  if (template.header.type === 'image' && !b.hasImage) missing.push('Este modelo exige imagem.');
+  const opted = new Set((await pool.query('select phone from optouts where tenant_id = $1', [tenantId])).rows.map(r => r.phone));
+  const invalid = [...csv.invalid], valid = [];
+  let optedOut = 0;
+  for (const r of csv.rows) {
+    if (opted.has(r.phone)) { optedOut++; continue; }
+    if (!mappingOk) { valid.push(r); continue; }
+    const v = rowValues(template, mapping, r.data);
+    if (v.reason) invalid.push({ line: r.line, reason: v.reason });
+    else valid.push({ ...r, values: v.values });
+  }
+  invalid.sort((x, y) => x.line - y.line);
+  return { name, mode: b.mode, conn, template, mapping, missing, valid, invalid, optedOut, total: csv.rows.length + csv.invalid.length };
+}
+
+app.post('/api/campaigns/preview', auth.requireTenant, wrap(async (req, res) => {
+  const b = req.body || {};
+  const a = await analyzeCampaign(req.session.tenant_id, { ...b, hasImage: b.hasImage === true });
+  if (a.fail) return res.status(a.fail.status).json({ error: a.fail.error });
+  const slots = templateSlots(a.template);
+  res.json({
+    total: a.total, valid: a.valid.length, optedOut: a.optedOut, invalidCount: a.invalid.length,
+    invalid: a.invalid.slice(0, 50), missing: a.missing,
+    sample: a.missing.length ? [] : a.valid.slice(0, 3).map(r => ({ line: r.line, phone: r.phone, values: slots.map(s => ({ key: s.key, label: s.label, value: r.values[s.key] })) })),
+  });
+}));
+
+const findByKey = async (tenantId, key) =>
+  (await pool.query(campaignSql('c.tenant_id = $1 and c.request_key = $2'), [tenantId, key])).rows[0];
+
+app.post('/api/campaigns', auth.requireTenant, wrap(async (req, res) => {
+  const b = req.body || {}, tenantId = req.session.tenant_id;
+  const requestKey = String(b.requestKey ?? '');
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(requestKey)) return res.status(400).json({ error: 'Requisição inválida: requestKey ausente.' });
+  const existing = await findByKey(tenantId, requestKey);
+  if (existing) return res.json(existing);
+  if (b.consent !== true) return res.status(400).json({ error: 'Confirme que os contatos autorizaram receber mensagens.' });
+  if (b.mode === 'real' && b.confirmReal !== true) return res.status(400).json({ error: 'Confirme que entende que mensagens reais serão enviadas.' });
+
+  const a = await analyzeCampaign(tenantId, { ...b, hasImage: b.image != null });
+  if (a.fail) return res.status(a.fail.status).json({ error: a.fail.error });
+  if (a.missing.length) return res.status(400).json({ error: a.missing.join(' ') });
+  if (!a.valid.length) return res.status(400).json({ error: 'Nenhum contato válido para enviar.' });
+  let mediaId = null;
+  if (a.template.header.type === 'image') {
+    const image = decodeImage(b.image);
+    if (image.error) return res.status(400).json({ error: image.error });
+    if (a.mode === 'real') {
+      try { mediaId = await meta.uploadMedia({ phoneId: a.conn.phoneId, token: a.conn.token, ...image }); } catch (err) { return metaFail(res, err); }
+    }
+  }
+
+  const client = await pool.connect();
+  let id;
+  try {
+    await client.query('begin');
+    const ins = await client.query(
+      `insert into campaigns (tenant_id, request_key, name, mode, template_name, language, template_snapshot, mapping, header_media_id, phone_id, status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running') on conflict (tenant_id, request_key) do nothing returning id`,
+      [tenantId, requestKey, a.name, a.mode, a.template.name, a.template.language, a.template, a.mapping, mediaId, a.conn.phoneId]);
+    if (ins.rows[0]) {
+      id = ins.rows[0].id;
+      await client.query(
+        `insert into messages (campaign_id, tenant_id, phone, data)
+         select $1, $2, x->>'phone', x->'data' from jsonb_array_elements($3::jsonb) x`,
+        [id, tenantId, JSON.stringify(a.valid.map(r => ({ phone: r.phone, data: r.data })))]);
+    }
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  if (!id) return res.json(await findByKey(tenantId, requestKey));
+  res.status(201).json((await pool.query(campaignSql('c.id = $1'), [id])).rows[0]);
+}));
+
+app.post('/api/campaigns/:id/action', auth.requireTenant, wrap(async (req, res) => {
+  const tenantId = req.session.tenant_id, action = req.body?.action;
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Campanha não encontrada.' });
+  if (!['pause', 'resume', 'cancel'].includes(action)) return res.status(400).json({ error: 'Ação inválida.' });
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    const { rows } = await client.query('select id, mode, status, phone_id from campaigns where id = $1 and tenant_id = $2 for update', [req.params.id, tenantId]);
+    const c = rows[0];
+    const stop = async (status, error) => { await client.query('rollback'); return res.status(status).json({ error }); };
+    if (!c) return stop(404, 'Campanha não encontrada.');
+    if (action === 'pause') {
+      if (c.status !== 'running') return stop(409, 'Só campanhas em andamento podem ser pausadas.');
+      await client.query(`update campaigns set status = 'paused' where id = $1`, [c.id]);
+    }
+    if (action === 'resume') {
+      if (c.status !== 'paused') return stop(409, 'Só campanhas pausadas podem ser retomadas.');
+      if (c.mode === 'real') {
+        const conn = await client.query('select phone_id from connections where tenant_id = $1', [tenantId]);
+        if (conn.rows[0]?.phone_id !== c.phone_id) return stop(409, 'A conexão do WhatsApp mudou ou não existe mais. Fale com o suporte antes de retomar.');
+      }
+      await client.query(`update campaigns set status = 'running' where id = $1`, [c.id]);
+    }
+    if (action === 'cancel') {
+      if (!['running', 'paused', 'scheduled'].includes(c.status)) return stop(409, 'Esta campanha não pode mais ser cancelada.');
+      await client.query(`update campaigns set status = 'cancelled' where id = $1`, [c.id]);
+      await client.query(`update messages set status = 'cancelled', updated_at = now() where campaign_id = $1 and status = 'pending'`, [c.id]);
+    }
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  res.json((await pool.query(campaignSql('c.id = $1'), [req.params.id])).rows[0]);
 }));
 
 app.get('/api/optouts', auth.requireTenant, wrap(async (req, res) => {
@@ -255,6 +418,9 @@ app.use((err, req, res, next) => {
 });
 
 const port = Number(process.env.PORT) || 3030;
-const server = app.listen(port, '0.0.0.0', () => console.log(`Disparador ouvindo na porta ${server.address().port}`));
-function shutdown() { server.close(() => pool.end().finally(() => process.exit(0))); }
+const server = app.listen(port, '0.0.0.0', async () => {
+  try { await worker.start(); } catch (err) { console.error('Fila: não iniciou:', err.message); }
+  console.log(`Disparador ouvindo na porta ${server.address().port}`);
+});
+function shutdown() { worker.stop().finally(() => server.close(() => pool.end().finally(() => process.exit(0)))); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
