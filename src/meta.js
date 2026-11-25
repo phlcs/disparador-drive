@@ -1,5 +1,5 @@
 'use strict';
-// Cliente da Graph API (leitura). O token vai só no header e nunca aparece em logs ou mensagens de erro.
+// Cliente da Graph API. O token vai só no header e nunca aparece em logs ou mensagens de erro.
 const axios = require('axios');
 
 const MAX_PAGES = 50;
@@ -57,4 +57,68 @@ async function listTemplates({ wabaId, token }) {
   return all;
 }
 
-module.exports = { testConnection, listTemplates, MetaError };
+const timeoutMs = () => Number(process.env.META_TIMEOUT_MS) || 15000;
+
+// Sobe a imagem do cabeçalho e devolve o id da mídia.
+async function uploadMedia({ phoneId, token, buffer, mimeType }) {
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mimeType);
+  form.append('file', new Blob([buffer], { type: mimeType }), mimeType === 'image/png' ? 'imagem.png' : 'imagem.jpg');
+  let r;
+  try {
+    r = await fetch(`${base()}/${phoneId}/media`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form, signal: AbortSignal.timeout(timeoutMs()) });
+  } catch {
+    throw new MetaError('Não foi possível enviar a imagem para a Meta. Tente novamente.');
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data?.id) throw new MetaError(data?.error ? friendlyError({ response: { data } }) : 'A Meta recusou a imagem.');
+  return String(data.id);
+}
+
+// Monta o payload de envio a partir do modelo parseado (src/templates.js) e dos valores por campo.
+function buildTemplatePayload({ to, template, values = {}, headerMediaId }) {
+  const named = template.parameterFormat === 'NAMED';
+  const text = (key, name) => ({ type: 'text', text: values[key], ...(named ? { parameter_name: name } : {}) });
+  const components = [];
+  if (template.header?.type === 'image') components.push({ type: 'header', parameters: [{ type: 'image', image: { id: headerMediaId } }] });
+  if (template.header?.type === 'text' && template.header.variables.length)
+    components.push({ type: 'header', parameters: template.header.variables.map(v => text('header.' + v, v)) });
+  if (template.body?.variables?.length) components.push({ type: 'body', parameters: template.body.variables.map(v => text('body.' + v, v)) });
+  for (const b of template.buttons || []) {
+    const value = values['button.' + b.index];
+    if (b.type === 'url' && b.needsValue) components.push({ type: 'button', sub_type: 'url', index: String(b.index), parameters: [{ type: 'text', text: value }] });
+    if (b.type === 'copy_code') components.push({ type: 'button', sub_type: 'copy_code', index: String(b.index), parameters: [{ type: 'coupon_code', coupon_code: value }] });
+  }
+  return {
+    messaging_product: 'whatsapp', to, type: 'template',
+    template: { name: template.name, language: { code: template.language }, ...(components.length ? { components } : {}) },
+  };
+}
+
+function sendErrorMessage(e, status) {
+  const code = Number(e?.code);
+  if (code === 190) return 'Token inválido ou expirado.';
+  if (code === 10 || (code >= 200 && code < 300)) return 'Token sem permissão para enviar por este número.';
+  const details = e?.error_data?.details;
+  return String(details || e?.message || `Erro HTTP ${status} na Meta.`).slice(0, 300);
+}
+
+// Envia um modelo. uncertain=true quando a Meta não respondeu (timeout/rede): pode ou não ter saído.
+async function sendTemplate({ phoneId, token, to, template, values, headerMediaId }) {
+  const payload = buildTemplatePayload({ to, template, values, headerMediaId });
+  let r;
+  try {
+    r = await axios.post(`${base()}/${phoneId}/messages`, payload, { headers: { Authorization: `Bearer ${token}` }, timeout: timeoutMs() });
+  } catch (err) {
+    if (!err.response) return { ok: false, code: err.code || null, error: 'A Meta não respondeu. Verifique na Meta antes de repetir.', uncertain: true };
+    const e = err.response.data?.error;
+    const code = e?.code !== undefined ? Number(e.code) : err.response.status;
+    return { ok: false, code, error: `${sendErrorMessage(e, err.response.status)} (código ${code})`, uncertain: false };
+  }
+  const metaId = r.data?.messages?.[0]?.id;
+  if (!metaId) return { ok: false, code: null, error: 'A Meta respondeu sem o id da mensagem. Verifique na Meta antes de repetir.', uncertain: true };
+  return { ok: true, metaId: String(metaId) };
+}
+
+module.exports = { testConnection, listTemplates, uploadMedia, buildTemplatePayload, sendTemplate, MetaError };
