@@ -5,7 +5,7 @@ let tenants = [], current = null;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => $('#toast').hidden = true, 4500); }
 async function api(url, body) {
   const res = await fetch('/api/' + url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (res.status === 401) { location.href = '/login'; throw new Error('Sessão expirada.'); }
+  if (res.status === 401) { location.href = '/admin/login'; throw new Error('Sessão expirada.'); }
   const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Não foi possível concluir.'); return data;
 }
 const status = active => active ? '<span class="pill success">Ativo</span>' : '<span class="pill warning">Inativo</span>';
@@ -44,7 +44,7 @@ function templatesTable(list) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('button'); if (!el) return;
   try {
-    if (el.id === 'logout') { await api('logout', {}); location.href = '/login'; }
+    if (el.id === 'logout') { await api('admin/logout', {}); location.href = '/admin/login'; }
     if (el.id === 'connection-test') {
       $('#connection-result').textContent = 'Testando…';
       const r = await api(`admin/tenants/${current.id}/connection/test`, {});

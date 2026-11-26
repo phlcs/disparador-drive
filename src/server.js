@@ -57,15 +57,18 @@ app.use((req, res, next) => (req.method === 'POST' && BIG_ROUTES.includes(req.pa
 app.use(auth.loadSession);
 
 // ---------- Páginas ----------
-const home = s => (s ? (s.is_admin ? '/admin' : '/app') : '/login');
-app.get('/', (req, res) => res.redirect(home(req.session)));
-app.get('/login', (req, res) => (req.session ? res.redirect(home(req.session)) : res.sendFile(path.join(views, 'login.html'))));
-app.get('/app', (req, res) => (req.session && !req.session.is_admin ? res.sendFile(path.join(views, 'app.html')) : res.redirect(home(req.session))));
-app.get('/admin', (req, res) => (req.session?.is_admin ? res.sendFile(path.join(views, 'admin.html')) : res.redirect(home(req.session))));
+// Cliente (sessão `sid`) e admin (sessão `asid`) têm logins e páginas separados.
+app.get('/', (req, res) => res.redirect(req.session ? '/app' : '/login'));
+app.get('/login', (req, res) => (req.session ? res.redirect('/app') : res.sendFile(path.join(views, 'login.html'))));
+app.get('/app', (req, res) => (req.session ? res.sendFile(path.join(views, 'app.html')) : res.redirect('/login')));
+app.get('/admin', (req, res) => (req.adminSession ? res.sendFile(path.join(views, 'admin.html')) : res.redirect('/admin/login')));
+app.get('/admin/login', (req, res) => (req.adminSession ? res.redirect('/admin') : res.sendFile(path.join(views, 'admin-login.html'))));
 
 // ---------- Autenticação ----------
 app.post('/api/login', wrap(auth.login));
 app.post('/api/logout', wrap(auth.logout));
+app.post('/api/admin/login', wrap(auth.adminLogin));
+app.post('/api/admin/logout', wrap(auth.adminLogout));
 
 // ---------- Cliente ----------
 app.get('/api/me', auth.requireTenant, (req, res) => {

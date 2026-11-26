@@ -116,7 +116,7 @@ before(async () => {
   await pg.query('truncate tenants, users, sessions, connections, campaigns, messages, optouts, webhook_events, inbound_messages restart identity cascade');
   await startGraph();
   await startServer();
-  const admin = ids.admin = (await call('/api/login', { body: ADMIN })).cookie;
+  const admin = ids.admin = (await call('/api/admin/login', { body: ADMIN })).cookie;
   for (const [t, phone, waba] of [['A', '111', '222'], ['B', '333', '444']]) {
     const tenant = await call('/api/admin/tenants', { cookie: admin, body: { name: 'Cliente ' + t } });
     ids[t] = tenant.data.id;

@@ -5,7 +5,7 @@ form.addEventListener('submit', async e => {
   const button = e.submitter; button.disabled = true;
   const error = document.querySelector('#login-error'); error.textContent = '';
   try {
-    const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const res = await fetch(form.dataset.endpoint || '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Não foi possível entrar.');
     location.href = data.redirect;

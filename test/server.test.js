@@ -48,6 +48,7 @@ async function call(route, { body, cookie, origin = ORIGIN, method } = {}) {
   return { status: r.status, data, cookie: set ? set.split(';')[0] : null, location: r.headers.get('location') };
 }
 async function login(email, password) { return call('/api/login', { body: { email, password } }); }
+async function adminLogin(email, password) { return call('/api/admin/login', { body: { email, password } }); }
 async function webhook(payload) {
   const raw = JSON.stringify(payload);
   const sig = 'sha256=' + crypto.createHmac('sha256', SECRET).update(raw).digest('hex');
@@ -85,11 +86,13 @@ test('webhook sem assinatura responde 403', opts, async () => {
   assert.equal(r.status, 403);
 });
 
-test('login admin certo/errado', opts, async () => {
-  const wrong = await login(ADMIN.email, 'errada');
+test('login admin certo/errado; ADMIN_EMAIL no login do cliente → 401 genérico', opts, async () => {
+  const wrong = await adminLogin(ADMIN.email, 'errada');
   assert.equal(wrong.status, 401); assert.equal(wrong.data.error, 'E-mail ou senha incorretos.');
-  const ok = await login('  ADMIN@teste.local ', ADMIN.password);
-  assert.equal(ok.status, 200); assert.equal(ok.data.redirect, '/admin'); assert.ok(ok.cookie.startsWith('sid='));
+  const viaClient = await login(ADMIN.email, ADMIN.password);
+  assert.equal(viaClient.status, 401); assert.equal(viaClient.data.error, 'E-mail ou senha incorretos.'); assert.equal(viaClient.cookie, null);
+  const ok = await adminLogin('  ADMIN@teste.local ', ADMIN.password);
+  assert.equal(ok.status, 200); assert.equal(ok.data.redirect, '/admin'); assert.ok(ok.cookie.startsWith('asid='));
   ids.admin = ok.cookie;
   assert.equal((await call('/api/admin/tenants', { cookie: ids.admin })).status, 200);
 });
@@ -116,28 +119,47 @@ test('admin cria clientes e usuários; e-mail duplicado e senha curta dão erro'
 test('login cliente certo/errado e /api/me', opts, async () => {
   assert.equal((await login('ana@a.com', 'errada-123')).status, 401);
   assert.equal((await login('ninguem@a.com', 'qualquer-1')).data.error, 'E-mail ou senha incorretos.');
+  const viaAdmin = await adminLogin('ana@a.com', 'senha-ana-1');
+  assert.equal(viaAdmin.status, 401); assert.equal(viaAdmin.data.error, 'E-mail ou senha incorretos.'); assert.equal(viaAdmin.cookie, null);
   const ok = await login('ana@a.com', 'senha-ana-1');
-  assert.equal(ok.status, 200); assert.equal(ok.data.redirect, '/app'); ids.a = ok.cookie;
+  assert.equal(ok.status, 200); assert.equal(ok.data.redirect, '/app'); assert.ok(ok.cookie.startsWith('sid=')); ids.a = ok.cookie;
   ids.b = (await login('bia@b.com', 'senha-bia-1')).cookie;
   const me = await call('/api/me', { cookie: ids.a });
   assert.deepEqual(me.data, { tenant: { id: ids.A, name: 'Cliente A' }, user: { email: 'ana@a.com' } });
 });
 
 test('páginas redirecionam conforme a sessão', opts, async () => {
+  assert.equal((await call('/')).location, '/login');
   assert.equal((await call('/app')).location, '/login');
-  assert.equal((await call('/admin')).location, '/login');
+  assert.equal((await call('/admin')).location, '/admin/login');
+  assert.equal((await call('/login')).status, 200);
+  const adminPage = await call('/admin/login');
+  assert.equal(adminPage.status, 200); assert.match(adminPage.data, /Administração/); assert.match(adminPage.data, /\/api\/admin\/login/);
+  // Só cliente.
   assert.equal((await call('/', { cookie: ids.a })).location, '/app');
-  assert.equal((await call('/', { cookie: ids.admin })).location, '/admin');
+  assert.equal((await call('/login', { cookie: ids.a })).location, '/app');
   assert.equal((await call('/app', { cookie: ids.a })).status, 200);
-  assert.equal((await call('/admin', { cookie: ids.a })).location, '/app');
+  assert.equal((await call('/admin', { cookie: ids.a })).location, '/admin/login');
+  assert.equal((await call('/admin/login', { cookie: ids.a })).status, 200);
+  // Só admin: nunca vai para /admin a partir de / ou /login.
+  assert.equal((await call('/', { cookie: ids.admin })).location, '/login');
+  assert.equal((await call('/login', { cookie: ids.admin })).status, 200);
+  assert.equal((await call('/app', { cookie: ids.admin })).location, '/login');
+  assert.equal((await call('/admin', { cookie: ids.admin })).status, 200);
+  assert.equal((await call('/admin/login', { cookie: ids.admin })).location, '/admin');
 });
 
-test('sem sessão → 401; cliente em /api/admin → 403; admin em rota de cliente → 403', opts, async () => {
+test('sem a sessão certa → 401: cliente em /api/admin, admin em rota de cliente', opts, async () => {
   assert.equal((await call('/api/campaigns')).status, 401);
   assert.equal((await call('/api/admin/tenants')).status, 401);
-  assert.equal((await call('/api/admin/tenants', { cookie: ids.a })).status, 403);
-  assert.equal((await call('/api/admin/tenants', { cookie: ids.a, body: { name: 'X' } })).status, 403);
-  assert.equal((await call('/api/campaigns', { cookie: ids.admin })).status, 403);
+  assert.equal((await call('/api/admin/tenants', { cookie: ids.a })).status, 401);
+  assert.equal((await call('/api/admin/tenants', { cookie: ids.a, body: { name: 'X' } })).status, 401);
+  assert.equal((await call('/api/campaigns', { cookie: ids.admin })).status, 401);
+  assert.equal((await call('/api/me', { cookie: ids.admin })).status, 401);
+  // Token de uma sessão no cookie da outra não vale.
+  const swapA = 'asid=' + ids.a.split('=')[1], swapAdmin = 'sid=' + ids.admin.split('=')[1];
+  assert.equal((await call('/api/admin/tenants', { cookie: swapA })).status, 401);
+  assert.equal((await call('/api/campaigns', { cookie: swapAdmin })).status, 401);
 });
 
 test('POST sem Origin correto → 403', opts, async () => {
@@ -224,11 +246,11 @@ test('conexão: phone_id já usado por outro cliente dá erro', opts, async () =
 });
 
 test('cliente não acessa rotas de conexão do admin', opts, async () => {
-  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.a })).status, 403);
-  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.a, body: { phoneId: '1', wabaId: '2' } })).status, 403);
-  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection/test`, { cookie: ids.a, body: {} })).status, 403);
-  assert.equal((await call(`/api/admin/tenants/${ids.A}/templates`, { cookie: ids.a })).status, 403);
-  assert.equal((await call('/api/templates', { cookie: ids.admin })).status, 403);
+  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.a })).status, 401);
+  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection`, { cookie: ids.a, body: { phoneId: '1', wabaId: '2' } })).status, 401);
+  assert.equal((await call(`/api/admin/tenants/${ids.A}/connection/test`, { cookie: ids.a, body: {} })).status, 401);
+  assert.equal((await call(`/api/admin/tenants/${ids.A}/templates`, { cookie: ids.a })).status, 401);
+  assert.equal((await call('/api/templates', { cookie: ids.admin })).status, 401);
 });
 
 test('/api/templates: A usa o token da env (com cache); B sem conexão recebe 409', opts, async () => {
@@ -301,7 +323,7 @@ test('usuário desativado e cliente desativado não entram', opts, async () => {
   assert.equal((await call('/api/me', { cookie: bia })).status, 401);
 });
 
-test('limite de tentativas bloqueia na 11ª', opts, async () => {
+test('limite de tentativas bloqueia na 11ª (login do cliente)', opts, async () => {
   await call('/api/admin/users', { cookie: ids.admin, body: { tenantId: ids.A, email: 'limite@a.com', password: 'senha-certa-1' } });
   for (let i = 1; i <= 10; i++) assert.equal((await login('limite@a.com', 'errada-' + i)).status, 401, 'tentativa ' + i);
   const blocked = await login('limite@a.com', 'senha-certa-1');
@@ -315,4 +337,31 @@ test('logout invalida a sessão', opts, async () => {
   assert.equal((await call('/api/me', { cookie: s })).status, 401);
   const count = await pg.query('select count(*)::int n from sessions where user_id = $1', [ids.userA]);
   assert.equal(count.rows[0].n, 1, 'só a sessão anterior (do teste de desativação) continua');
+});
+
+test('com as duas sessões: logout do admin não derruba o cliente e vice-versa', opts, async () => {
+  const cli = (await login('ana@a.com', 'senha-ana-1')).cookie, adm = (await adminLogin(ADMIN.email, ADMIN.password)).cookie;
+  const both = `${cli}; ${adm}`;
+  assert.equal((await call('/api/me', { cookie: both })).status, 200);
+  assert.equal((await call('/api/admin/tenants', { cookie: both })).status, 200);
+  const out = await call('/api/admin/logout', { cookie: both, body: {} });
+  assert.equal(out.status, 200); assert.ok(out.cookie.startsWith('asid='));
+  assert.equal((await call('/api/admin/tenants', { cookie: both })).status, 401);
+  assert.equal((await call('/api/me', { cookie: both })).status, 200, 'cliente continua logado');
+
+  const cli2 = (await login('ana@a.com', 'senha-ana-1')).cookie, adm2 = (await adminLogin(ADMIN.email, ADMIN.password)).cookie;
+  const both2 = `${cli2}; ${adm2}`;
+  const out2 = await call('/api/logout', { cookie: both2, body: {} });
+  assert.equal(out2.status, 200); assert.ok(out2.cookie.startsWith('sid='));
+  assert.equal((await call('/api/me', { cookie: both2 })).status, 401);
+  assert.equal((await call('/api/admin/tenants', { cookie: both2 })).status, 200, 'admin continua logado');
+});
+
+test('limite de tentativas vale no login do admin e para ADMIN_EMAIL no login do cliente', opts, async () => {
+  for (let i = 1; i <= 10; i++) assert.equal((await adminLogin(ADMIN.email, 'errada-' + i)).status, 401, 'tentativa ' + i);
+  const blocked = await adminLogin(ADMIN.email, ADMIN.password);
+  assert.equal(blocked.status, 429); assert.equal(blocked.data.error, 'Muitas tentativas. Tente em alguns minutos.');
+  // 1 tentativa já contou no primeiro teste (ADMIN_EMAIL no login do cliente): faltam 9.
+  for (let i = 2; i <= 10; i++) assert.equal((await login(ADMIN.email, ADMIN.password)).status, 401, 'cliente ' + i);
+  assert.equal((await login(ADMIN.email, ADMIN.password)).status, 429);
 });
