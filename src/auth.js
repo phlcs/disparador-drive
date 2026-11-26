@@ -59,9 +59,11 @@ function parseCookies(header) {
   return out;
 }
 
-function cookie(value, maxAge) {
+// Dois cookies: `sid` (cliente) e `asid` (admin). Uma sessão nunca vale no lugar da outra.
+const CLIENT_COOKIE = 'sid', ADMIN_COOKIE = 'asid';
+function cookie(name, value, maxAge) {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  return `sid=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
 async function createSession(res, { userId = null, isAdmin = false }) {
@@ -70,40 +72,45 @@ async function createSession(res, { userId = null, isAdmin = false }) {
     `insert into sessions (token_hash, user_id, is_admin, expires_at) values ($1, $2, $3, now() + interval '${SESSION_DAYS} days')`,
     [sha256(token), userId, isAdmin]
   );
-  res.setHeader('Set-Cookie', cookie(token, SESSION_DAYS * 24 * 3600));
+  res.setHeader('Set-Cookie', cookie(isAdmin ? ADMIN_COOKIE : CLIENT_COOKIE, token, SESSION_DAYS * 24 * 3600));
 }
 
-// Loads the session (if any) into req.session. Inactive users/tenants count as no session.
+async function findSession(token, isAdmin) {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const { rows } = await pool.query(
+    `select s.token_hash, s.is_admin, u.id user_id, u.email, t.id tenant_id, t.name tenant_name
+       from sessions s
+       left join users u on u.id = s.user_id
+       left join tenants t on t.id = u.tenant_id
+      where s.token_hash = $1 and s.expires_at > now() and s.is_admin = $2
+        and (s.is_admin or (u.active and t.active))`,
+    [sha256(token), isAdmin]
+  );
+  return rows[0] || null;
+}
+
+// req.session = sessão de cliente (cookie sid); req.adminSession = sessão de admin (cookie asid).
+// Inactive users/tenants count as no session.
 async function loadSession(req, res, next) {
   try {
-    req.session = null;
-    const token = parseCookies(req.headers.cookie).sid;
-    if (!token || !/^[0-9a-f]{64}$/.test(token)) return next();
-    const { rows } = await pool.query(
-      `select s.token_hash, s.is_admin, u.id user_id, u.email, t.id tenant_id, t.name tenant_name
-         from sessions s
-         left join users u on u.id = s.user_id
-         left join tenants t on t.id = u.tenant_id
-        where s.token_hash = $1 and s.expires_at > now()
-          and (s.is_admin or (u.active and t.active))`,
-      [sha256(token)]
-    );
-    if (rows[0]) req.session = rows[0];
+    const cookies = parseCookies(req.headers.cookie);
+    req.session = await findSession(cookies[CLIENT_COOKIE], false);
+    req.adminSession = await findSession(cookies[ADMIN_COOKIE], true);
     next();
   } catch (err) { next(err); }
 }
 
 function requireAdmin(req, res, next) {
-  if (!req.session) return res.status(401).json({ error: 'Faça login para continuar.' });
-  if (!req.session.is_admin) return res.status(403).json({ error: 'Acesso negado.' });
+  if (!req.adminSession) return res.status(401).json({ error: 'Faça login para continuar.' });
   next();
 }
 
 function requireTenant(req, res, next) {
   if (!req.session) return res.status(401).json({ error: 'Faça login para continuar.' });
-  if (req.session.is_admin) return res.status(403).json({ error: 'Acesso negado.' });
   next();
 }
+
+const DUMMY_HASH = 'scrypt$00$' + '0'.repeat(KEYLEN * 2);
 
 async function login(req, res) {
   const email = normalizeEmail(req.body?.email);
@@ -112,14 +119,9 @@ async function login(req, res) {
   if (isLimited(key)) return res.status(429).json({ error: 'Muitas tentativas. Tente em alguns minutos.' });
   const fail = () => { recordFailure(key); res.status(401).json({ error: GENERIC_ERROR }); };
 
+  // E-mail do admin não entra pelo login do cliente: mesma resposta genérica, conta como tentativa errada.
   const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  if (adminEmail && adminPassword && email === adminEmail) {
-    if (!safeEqual(password, adminPassword)) return fail();
-    failures.delete(key);
-    await createSession(res, { isAdmin: true });
-    return res.json({ isAdmin: true, redirect: '/admin' });
-  }
+  if (adminEmail && email === adminEmail) { await verifyPassword(password, DUMMY_HASH); return fail(); }
 
   const { rows } = await pool.query(
     `select u.id, u.password_hash, u.active, t.active tenant_active
@@ -128,18 +130,35 @@ async function login(req, res) {
   );
   const user = rows[0];
   // Runs scrypt even without a user, so response time does not reveal registered e-mails.
-  const ok = await verifyPassword(password, user?.password_hash || 'scrypt$00$' + '0'.repeat(KEYLEN * 2));
+  const ok = await verifyPassword(password, user?.password_hash || DUMMY_HASH);
   if (!user || !ok || !user.active || !user.tenant_active) return fail();
   failures.delete(key);
   await createSession(res, { userId: user.id });
-  res.json({ isAdmin: false, redirect: '/app' });
+  res.json({ redirect: '/app' });
 }
 
-async function logout(req, res) {
-  const token = parseCookies(req.headers.cookie).sid;
-  if (token) await pool.query('delete from sessions where token_hash = $1', [sha256(token)]);
-  res.setHeader('Set-Cookie', cookie('', 0));
+// Login do admin: só ADMIN_EMAIL/ADMIN_PASSWORD. Limite de tentativas próprio (chave com prefixo).
+async function adminLogin(req, res) {
+  const email = normalizeEmail(req.body?.email);
+  const password = String(req.body?.password ?? '');
+  const key = 'admin|' + email + '|' + req.ip;
+  if (isLimited(key)) return res.status(429).json({ error: 'Muitas tentativas. Tente em alguns minutos.' });
+  const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  const ok = safeEqual(email, adminEmail) && safeEqual(password, adminPassword ?? '');
+  if (!adminEmail || !adminPassword || !ok) { recordFailure(key); return res.status(401).json({ error: GENERIC_ERROR }); }
+  failures.delete(key);
+  await createSession(res, { isAdmin: true });
+  res.json({ redirect: '/admin' });
+}
+
+async function endSession(req, res, name, isAdmin) {
+  const token = parseCookies(req.headers.cookie)[name];
+  if (token) await pool.query('delete from sessions where token_hash = $1 and is_admin = $2', [sha256(token), isAdmin]);
+  res.setHeader('Set-Cookie', cookie(name, '', 0));
   res.json({ ok: true });
 }
+const logout = (req, res) => endSession(req, res, CLIENT_COOKIE, false);
+const adminLogout = (req, res) => endSession(req, res, ADMIN_COOKIE, true);
 
-module.exports = { hashPassword, verifyPassword, normalizeEmail, loadSession, requireAdmin, requireTenant, login, logout };
+module.exports = { hashPassword, verifyPassword, normalizeEmail, loadSession, requireAdmin, requireTenant, login, logout, adminLogin, adminLogout };

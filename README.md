@@ -10,7 +10,7 @@ DATABASE_URL=postgres://... npm run migrate
 DATABASE_URL=postgres://... ADMIN_EMAIL=admin@exemplo.com ADMIN_PASSWORD=troque-isto npm start
 ```
 
-Abra `http://127.0.0.1:3030`. O admin entra com `ADMIN_EMAIL`/`ADMIN_PASSWORD` e vai para `/admin`; clientes vão para `/app`. `/health` e `/webhook` são públicos.
+Abra `http://127.0.0.1:3030`. Clientes entram em `/login` e vão para `/app`. O admin entra em `/admin/login` com `ADMIN_EMAIL`/`ADMIN_PASSWORD` e vai para `/admin` (sessões e cookies separados). `/health` e `/webhook` são públicos.
 
 ## Variáveis de ambiente
 
