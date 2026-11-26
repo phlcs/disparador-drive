@@ -5,7 +5,7 @@ const pool = require('./db/pool');
 const auth = require('./auth');
 const meta = require('./meta');
 const { parseTemplates } = require('./templates');
-const { parseCSV, templateSlots, checkMapping, rowValues } = require('./domain');
+const { parseCSV, templateSlots, checkMapping, rowValues, checkSchedule } = require('./domain');
 const worker = require('./worker')(pool);
 
 const app = express();
@@ -138,6 +138,8 @@ async function analyzeCampaign(tenantId, b) {
   const name = String(b.name ?? '').trim();
   if (!name || name.length > 100) return fail('Informe o nome da campanha (até 100 caracteres).');
   if (!['simulation', 'real'].includes(b.mode)) return fail('Escolha o modo: simulação ou envio real.');
+  const schedule = checkSchedule(b.scheduleAt);
+  if (schedule.error) return fail(schedule.error);
   const conn = await getConnection(tenantId);
   if (!conn) return fail(NO_CONNECTION, 409);
   let list;
@@ -166,7 +168,7 @@ async function analyzeCampaign(tenantId, b) {
     else valid.push({ ...r, values: v.values });
   }
   invalid.sort((x, y) => x.line - y.line);
-  return { name, mode: b.mode, conn, template, mapping, missing, valid, invalid, optedOut, total: csv.rows.length + csv.invalid.length };
+  return { name, mode: b.mode, scheduledAt: schedule.at, conn, template, mapping, missing, valid, invalid, optedOut, total: csv.rows.length + csv.invalid.length };
 }
 
 app.post('/api/campaigns/preview', auth.requireTenant, wrap(async (req, res) => {
@@ -212,9 +214,10 @@ app.post('/api/campaigns', auth.requireTenant, wrap(async (req, res) => {
   try {
     await client.query('begin');
     const ins = await client.query(
-      `insert into campaigns (tenant_id, request_key, name, mode, template_name, language, template_snapshot, mapping, header_media_id, phone_id, status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running') on conflict (tenant_id, request_key) do nothing returning id`,
-      [tenantId, requestKey, a.name, a.mode, a.template.name, a.template.language, a.template, a.mapping, mediaId, a.conn.phoneId]);
+      `insert into campaigns (tenant_id, request_key, name, mode, template_name, language, template_snapshot, mapping, header_media_id, phone_id, status, scheduled_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (tenant_id, request_key) do nothing returning id`,
+      [tenantId, requestKey, a.name, a.mode, a.template.name, a.template.language, a.template, a.mapping, mediaId, a.conn.phoneId,
+       a.scheduledAt ? 'scheduled' : 'running', a.scheduledAt]);
     if (ins.rows[0]) {
       id = ins.rows[0].id;
       await client.query(
@@ -244,6 +247,7 @@ app.post('/api/campaigns/:id/action', auth.requireTenant, wrap(async (req, res) 
     const c = rows[0];
     const stop = async (status, error) => { await client.query('rollback'); return res.status(status).json({ error }); };
     if (!c) return stop(404, 'Campanha não encontrada.');
+    if (c.status === 'scheduled' && action !== 'cancel') return stop(409, 'Campanha agendada: só é possível cancelar o agendamento.');
     if (action === 'pause') {
       if (c.status !== 'running') return stop(409, 'Só campanhas em andamento podem ser pausadas.');
       await client.query(`update campaigns set status = 'paused' where id = $1`, [c.id]);

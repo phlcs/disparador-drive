@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizePhone, parseCSV, checkMapping, rowValues } = require('../src/domain');
+const { normalizePhone, parseCSV, checkMapping, rowValues, checkSchedule } = require('../src/domain');
 const { parseTemplate } = require('../src/templates');
 
 test('normaliza DDD 55 sem confundir com código do país', () => {
@@ -51,4 +51,18 @@ test('mapeamento e valores: obrigatórios, limpeza de texto e limites', () => {
   assert.match(rowValues(t, mapping, { nome: 'Ana', cupom: '1234567890123456' }).reason, /mais de 15/);
   assert.match(rowValues(t, mapping, { nome: 'x'.repeat(1025), cupom: 'A' }).reason, /1.024/);
   assert.ok(rowValues(t, mapping, { nome: 'x'.repeat(1024), cupom: '123456789012345' }).values);
+});
+
+test('checkSchedule: vazio = agora; limites de 2 min e 25 dias; exige fuso', () => {
+  const now = Date.parse('2026-01-10T12:00:00Z');
+  assert.deepEqual(checkSchedule(undefined, now), { at: null });
+  assert.deepEqual(checkSchedule('', now), { at: null });
+  assert.equal(checkSchedule('2026-01-10T12:02:00Z', now).at.toISOString(), '2026-01-10T12:02:00.000Z');
+  assert.equal(checkSchedule('2026-01-10T09:05:00-03:00', now).at.toISOString(), '2026-01-10T12:05:00.000Z');
+  assert.equal(checkSchedule('2026-01-10T12:01:59Z', now).error, 'Agende com pelo menos 2 minutos de antecedência.');
+  assert.equal(checkSchedule('2026-01-10T11:59:00Z', now).error, 'A data de agendamento já passou.');
+  assert.ok(checkSchedule('2026-02-04T12:00:00Z', now).at);
+  assert.equal(checkSchedule('2026-02-04T12:00:01Z', now).error, 'Agende para no máximo 25 dias à frente.');
+  for (const v of ['2026-01-11T12:00', '2026-01-11', 'amanhã', 123, '2026-13-40T99:00:00Z'])
+    assert.equal(checkSchedule(v, now).error, 'Data de agendamento inválida.', String(v));
 });

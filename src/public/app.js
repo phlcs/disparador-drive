@@ -7,6 +7,12 @@ const statuses = {scheduled:['Agendada','blue'], running:['Em andamento','blue']
 const delivery = {sent:'Enviada', delivered:'Entregue', read:'Lida', failed:'Falhou'};
 const badge = status => `<span class="pill ${(statuses[status] || ['', 'neutral'])[1]}">${esc((statuses[status] || [status])[0])}</span>`;
 const date = d => new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+// Data/hora do agendamento sempre no fuso de São Paulo: "dd/mm/aaaa às hh:mm".
+function spDate(d){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(d)).map(x=>[x.type,x.value]));
+  return `${p.day}/${p.month}/${p.year} às ${p.hour}:${p.minute}`;
+}
+const scheduledText = c => c.status==='scheduled'&&c.scheduled_at?`Agendada para ${spDate(c.scheduled_at)}`:'';
 function initials(email) {
   const local = String(email).split('@')[0];
   const parts = local.split(/[._-]+/).filter(Boolean);
@@ -49,13 +55,13 @@ function render() {
   $('#stat-optouts').textContent=optouts.length;
   $('#stat-sent').textContent=c.reduce((n,x)=>n+(x.accepted||0),0);
   $('#stat-simulated').textContent=c.reduce((n,x)=>n+(x.simulated||0),0);
-  $('#recent-campaigns').innerHTML=c.length?c.slice(0,4).map(x=>`<div class="recent-row"><span class="icon-tile">↗</span><div><button class="campaign-name" data-detail="${esc(x.id)}">${esc(x.name)}</button><small>${x.total} contatos · ${x.mode==='simulation'?'Simulação':'Envio real'} · ${date(x.created_at)}</small></div>${badge(x.status)}</div>`).join(''):noCampaigns();
+  $('#recent-campaigns').innerHTML=c.length?c.slice(0,4).map(x=>`<div class="recent-row"><span class="icon-tile">↗</span><div><button class="campaign-name" data-detail="${esc(x.id)}">${esc(x.name)}</button><small>${x.total} contatos · ${x.mode==='simulation'?'Simulação':'Envio real'} · ${scheduledText(x)||date(x.created_at)}</small></div>${badge(x.status)}</div>`).join(''):noCampaigns();
   renderCampaigns(); renderOptouts();
 }
 function renderCampaigns(){
   const q=$('#campaign-search').value.toLowerCase(), filter=$('#campaign-filter').value;
   const rows=campaigns.filter(c=>c.name.toLowerCase().includes(q)&&(filter==='all'||c.mode===filter));
-  $('#campaign-list').innerHTML=rows.length?`<table><thead><tr><th>Campanha</th><th>Modo</th><th>Contatos</th><th>Progresso</th><th>Status</th></tr></thead><tbody>${rows.map(c=>`<tr><td><button class="campaign-name" data-detail="${esc(c.id)}">${esc(c.name)}</button><small>${date(c.created_at)}</small></td><td>${c.mode==='simulation'?'Simulação':'Envio real'}</td><td>${c.total}</td><td>${c.total-c.pending} / ${c.total}<small>${c.error||0} erros</small></td><td>${badge(c.status)}</td></tr>`).join('')}</tbody></table>`:(q||filter!=='all'?empty('Nenhuma campanha encontrada','Tente outro termo ou filtro.'):noCampaigns());
+  $('#campaign-list').innerHTML=rows.length?`<table><thead><tr><th>Campanha</th><th>Modo</th><th>Contatos</th><th>Progresso</th><th>Status</th></tr></thead><tbody>${rows.map(c=>`<tr><td><button class="campaign-name" data-detail="${esc(c.id)}">${esc(c.name)}</button><small>${date(c.created_at)}</small></td><td>${c.mode==='simulation'?'Simulação':'Envio real'}</td><td>${c.total}</td><td>${c.total-c.pending} / ${c.total}<small>${c.error||0} erros</small></td><td>${badge(c.status)}${scheduledText(c)?`<small>${scheduledText(c)}</small>`:''}</td></tr>`).join('')}</tbody></table>`:(q||filter!=='all'?empty('Nenhuma campanha encontrada','Tente outro termo ou filtro.'):noCampaigns());
 }
 function renderOptouts(){
   $('#optout-list').innerHTML=optouts.length?`<table><thead><tr><th>WhatsApp</th><th>Origem</th><th>Data</th></tr></thead><tbody>${optouts.map(o=>`<tr><td>+${esc(o.phone)}</td><td>${o.source==='whatsapp'?'Respondeu SAIR':esc(o.source)}</td><td>${date(o.created_at)}</td></tr>`).join('')}</tbody></table>`:empty('Nenhum descadastro ainda','Quem responder SAIR aparece aqui automaticamente.');
@@ -66,7 +72,7 @@ async function refresh(){
 }
 async function showDetail(id, navigate=true){
   const d=await api('campaigns/'+id); detailData=d; detailId=id; const c=d.campaign;
-  $('#detail-content').innerHTML=`<div class="page-heading"><div><p class="eyebrow">${c.mode==='simulation'?'SIMULAÇÃO':'ENVIO REAL'} · ${date(c.created_at)}</p><h1>${esc(c.name)}</h1><p class="muted">Modelo: ${esc(c.template_name)} · ${esc(c.language)}</p></div>${badge(c.status)}</div><div class="detail-actions"><button class="secondary" data-view="campaigns">← Todas as campanhas</button><button class="secondary" id="export-results">↓ Exportar resultados</button>${c.status==='running'?'<button class="secondary" data-action="pause">Pausar</button>':''}${c.status==='paused'?'<button class="secondary" data-action="resume">Retomar</button>':''}${['running','paused'].includes(c.status)?'<button class="secondary danger" data-action="cancel">Cancelar campanha</button>':''}</div><div class="stats"><article><span>Destinatários</span><strong>${c.total}</strong><small>Lista desta campanha</small></article><article><span>${c.mode==='simulation'?'Simuladas':'Aceitas pela Meta'}</span><strong>${c.mode==='simulation'?c.simulated:c.accepted}</strong><small>${c.mode==='simulation'?'Nenhum envio externo':'Veja a entrega na tabela'}</small></article><article><span>Na fila</span><strong>${c.pending}</strong><small>Aguardando processamento</small></article><article><span>Erros / incertos</span><strong>${(c.error||0)+(c.uncertain||0)}</strong><small>Confira os detalhes abaixo</small></article></div><p class="muted">Descadastrados: ${c.blocked} · Cancelados: ${c.cancelled} · Entregues: ${c.delivered} · Lidas: ${c.read} · Falhas de entrega: ${c.failed}</p><article class="card table-card"><table class="detail-table"><thead><tr><th>Destinatário</th><th>Status</th><th>Entrega</th><th>Atualização</th><th>Detalhes</th></tr></thead><tbody>${d.messages.map(m=>`<tr><td>+${esc(m.phone)}</td><td>${badge(m.status)}</td><td>${esc(delivery[m.delivery_status]||'—')}</td><td>${m.updated_at?date(m.updated_at):'—'}</td><td>${esc(m.error||'—')}</td></tr>`).join('')}</tbody></table></article>`;
+  $('#detail-content').innerHTML=`<div class="page-heading"><div><p class="eyebrow">${c.mode==='simulation'?'SIMULAÇÃO':'ENVIO REAL'} · ${date(c.created_at)}</p><h1>${esc(c.name)}</h1><p class="muted">Modelo: ${esc(c.template_name)} · ${esc(c.language)}</p>${scheduledText(c)?`<p><strong>${scheduledText(c)}</strong></p>`:''}</div>${badge(c.status)}</div><div class="detail-actions"><button class="secondary" data-view="campaigns">← Todas as campanhas</button><button class="secondary" id="export-results">↓ Exportar resultados</button>${c.status==='running'?'<button class="secondary" data-action="pause">Pausar</button>':''}${c.status==='paused'?'<button class="secondary" data-action="resume">Retomar</button>':''}${['running','paused'].includes(c.status)?'<button class="secondary danger" data-action="cancel">Cancelar campanha</button>':''}${c.status==='scheduled'?'<button class="secondary danger" data-action="cancel">Cancelar agendamento</button>':''}</div><div class="stats"><article><span>Destinatários</span><strong>${c.total}</strong><small>Lista desta campanha</small></article><article><span>${c.mode==='simulation'?'Simuladas':'Aceitas pela Meta'}</span><strong>${c.mode==='simulation'?c.simulated:c.accepted}</strong><small>${c.mode==='simulation'?'Nenhum envio externo':'Veja a entrega na tabela'}</small></article><article><span>Na fila</span><strong>${c.pending}</strong><small>Aguardando processamento</small></article><article><span>Erros / incertos</span><strong>${(c.error||0)+(c.uncertain||0)}</strong><small>Confira os detalhes abaixo</small></article></div><p class="muted">Descadastrados: ${c.blocked} · Cancelados: ${c.cancelled} · Entregues: ${c.delivered} · Lidas: ${c.read} · Falhas de entrega: ${c.failed}</p><article class="card table-card"><table class="detail-table"><thead><tr><th>Destinatário</th><th>Status</th><th>Entrega</th><th>Atualização</th><th>Detalhes</th></tr></thead><tbody>${d.messages.map(m=>`<tr><td>+${esc(m.phone)}</td><td>${badge(m.status)}</td><td>${esc(delivery[m.delivery_status]||'—')}</td><td>${m.updated_at?date(m.updated_at):'—'}</td><td>${esc(m.error||'—')}</td></tr>`).join('')}</tbody></table></article>`;
   if(navigate)go('detail');
   clearTimeout(detailTimer);
   if(c.status==='running')detailTimer=setTimeout(()=>{if(currentView==='detail'&&String(detailId)===String(id))showDetail(id,false).catch(()=>{});},3000);
@@ -91,7 +97,7 @@ function slotsOf(t){
 const selectedTemplate=()=>templates[$('#new-template').value];
 async function openNew(){
   draft={csv:null,headers:[],image:null,requestKey:newKey()};
-  $('#new-form').reset(); $('#new-image-preview').hidden=true; $('#new-csv-info').textContent='A coluna telefone é obrigatória. Até 1.000 contatos.';
+  $('#new-form').reset(); $('#new-image-preview').hidden=true; $('#new-schedule-wrap').hidden=true; $('#new-csv-info').textContent='A coluna telefone é obrigatória. Até 1.000 contatos.';
   go('new');
   $('#new-template').innerHTML='<option value="">Carregando…</option>';
   try{
@@ -117,11 +123,17 @@ function newBody(){
   if(!t)throw new Error('Escolha um modelo.');
   if(!draft.csv)throw new Error('Escolha o arquivo CSV.');
   const mapping=Object.fromEntries([...document.querySelectorAll('#new-mapping select')].map(s=>[s.name,s.value]));
-  return {name:f.elements['name'].value.trim(),templateName:t.name,language:t.language,csv:draft.csv,mapping,mode:f.elements['mode'].value,hasImage:Boolean(draft.image)};
+  let scheduleAt;
+  if(f.elements['when'].value==='schedule'){
+    const local=f.elements['scheduleAt'].value;
+    if(!local)throw new Error('Escolha a data e a hora do agendamento.');
+    scheduleAt=new Date(local).toISOString(); // hora local do navegador → ISO com fuso (UTC)
+  }
+  return {name:f.elements['name'].value.trim(),templateName:t.name,language:t.language,csv:draft.csv,mapping,mode:f.elements['mode'].value,hasImage:Boolean(draft.image),scheduleAt};
 }
 function renderReview(p,body){
   const sample=p.sample.map(r=>`<li>+${esc(r.phone)} (linha ${r.line}): ${r.values.map(v=>`${esc(v.label)} = “${esc(v.value)}”`).join(' · ')||'sem variáveis'}</li>`).join('');
-  $('#review-content').innerHTML=`${p.missing.length?`<p class="error">${p.missing.map(esc).join('<br>')}</p>`:''}<p><strong>${p.valid}</strong> contato(s) válido(s) de ${p.total} · ${p.optedOut} descadastrado(s) fora · ${p.invalidCount} inválido(s)</p><p class="muted">Modo: <strong>${body.mode==='real'?'ENVIO REAL':'Simulação'}</strong></p>${p.invalidCount?`<p><strong>Inválidos</strong>${p.invalidCount>p.invalid.length?` (mostrando ${p.invalid.length})`:''}</p><ul class="review-list">${p.invalid.map(i=>`<li>Linha ${i.line}: ${esc(i.reason)}</li>`).join('')}</ul>`:''}${sample?`<p><strong>Amostra</strong></p><ul class="review-list">${sample}</ul>`:''}`;
+  $('#review-content').innerHTML=`${p.missing.length?`<p class="error">${p.missing.map(esc).join('<br>')}</p>`:''}<p><strong>${p.valid}</strong> contato(s) válido(s) de ${p.total} · ${p.optedOut} descadastrado(s) fora · ${p.invalidCount} inválido(s)</p><p class="muted">Modo: <strong>${body.mode==='real'?'ENVIO REAL':'Simulação'}</strong></p><p class="muted">${body.scheduleAt?`<strong>Agendada para ${spDate(body.scheduleAt)}</strong>`:'Envio: <strong>agora</strong>'}</p>${p.invalidCount?`<p><strong>Inválidos</strong>${p.invalidCount>p.invalid.length?` (mostrando ${p.invalid.length})`:''}</p><ul class="review-list">${p.invalid.map(i=>`<li>Linha ${i.line}: ${esc(i.reason)}</li>`).join('')}</ul>`:''}${sample?`<p><strong>Amostra</strong></p><ul class="review-list">${sample}</ul>`:''}`;
   $('#review-real-wrap').hidden=body.mode!=='real'; $('#review-real').checked=false;
   $('#review-create').disabled=Boolean(p.missing.length)||!p.valid;
 }
@@ -138,6 +150,7 @@ async function createCampaign(){
   }finally{$('#review-create').disabled=false;}
 }
 $('#new-template').addEventListener('change',renderNew);
+$('#new-form').addEventListener('change',e=>{if(e.target.name==='when')$('#new-schedule-wrap').hidden=e.target.value!=='schedule';});
 $('#new-csv').addEventListener('change',async e=>{
   const file=e.target.files[0]; draft.csv=null; draft.headers=[];
   if(file){draft.csv=await file.text(); draft.headers=csvHeaders(draft.csv); $('#new-csv-info').textContent=`${file.name} · colunas: ${draft.headers.join(', ')||'—'}`;}
@@ -168,7 +181,7 @@ document.addEventListener('click',async e=>{
     if(el.id==='review-close')$('#review').close();
     if(el.id==='review-create')await createCampaign();
     if(el.dataset.action&&detailId){
-      if(el.dataset.action==='cancel'&&!confirm('Cancelar a campanha? Os envios pendentes não serão feitos.'))return;
+      if(el.dataset.action==='cancel'&&!confirm(detailData?.campaign.status==='scheduled'?'Cancelar o agendamento? Nenhuma mensagem será enviada.':'Cancelar a campanha? Os envios pendentes não serão feitos.'))return;
       await api(`campaigns/${detailId}/action`,{action:el.dataset.action}); await refresh(); await showDetail(detailId,false);
     }
     if(el.id==='export-results'&&detailData)download('campanha-'+detailId+'.csv','﻿'+[['telefone','status','entrega','erro','atualizacao'],...detailData.messages.map(m=>[m.phone,m.status,m.delivery_status,m.error,m.updated_at])].map(r=>r.map(csvCell).join(';')).join('\n'));

@@ -17,6 +17,12 @@ module.exports = function createWorker(pool) {
     if (r.rowCount) console.log(`Fila: ${r.rowCount} mensagem(ns) interrompida(s) marcada(s) como incerta(s).`);
   }
 
+  // Agendadas cuja hora chegou passam a 'running' e entram na fila normal.
+  async function startScheduled() {
+    const r = await pool.query(`update campaigns set status = 'running' where status = 'scheduled' and scheduled_at <= now() returning id`);
+    for (const c of r.rows) console.log(`Fila: campanha ${c.id} agendada iniciada.`);
+  }
+
   async function completeFinished() {
     await pool.query(
       `update campaigns c set status = 'completed' where c.status = 'running'
@@ -92,6 +98,7 @@ module.exports = function createWorker(pool) {
     if (current) return current;
     current = (async () => {
       try {
+        await startScheduled();
         const m = await claim();
         if (m) await send(m);
         await completeFinished();

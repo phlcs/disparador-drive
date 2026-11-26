@@ -327,6 +327,102 @@ test('reinício: processing vira uncertain e campanha running continua sendo pro
   assert.equal(m[1].error, 'Envio interrompido. Verifique na Meta antes de repetir.');
 });
 
+// ---------- Fatia 6: agendamento ----------
+const inMin = min => new Date(Date.now() + min * 60 * 1000).toISOString();
+const simples = extra => ({ name: 'Agendada', templateName: 'simples', language: 'pt_BR', mapping: { 'body.1': 'nome' }, mode: 'real', consent: true, confirmReal: true, csv: 'telefone,nome\n21999990201,Ana\n21999990202,Bia\n', requestKey: key(), ...extra });
+const sentTo = phone => calls.filter(c => c.method === 'POST' && c.path.endsWith('/messages') && c.json?.to === phone).length;
+
+test('agendada não envia antes da hora; ao passar a hora vira running e envia', opts, async () => {
+  sendMode = 'ok'; calls.length = 0;
+  const r = await call('/api/campaigns', { cookie: ids.a, body: simples({ scheduleAt: inMin(10) }) });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.status, 'scheduled');
+  assert.ok(Math.abs(new Date(r.data.scheduled_at) - (Date.now() + 10 * 60 * 1000)) < 5000);
+  await new Promise(res => setTimeout(res, 400)); // ~10 ticks da fila
+  assert.equal(await campaignStatus(r.data.id), 'scheduled');
+  assert.deepEqual((await msgs(r.data.id)).map(m => m.status), ['pending', 'pending']);
+  assert.equal(sentTo('5521999990201'), 0);
+  const list = await call('/api/campaigns', { cookie: ids.a });
+  assert.ok(list.data.find(c => c.id === r.data.id).scheduled_at);
+  const det = await call('/api/campaigns/' + r.data.id, { cookie: ids.a });
+  assert.equal(det.data.campaign.status, 'scheduled'); assert.ok(det.data.campaign.scheduled_at);
+
+  await q(`update campaigns set scheduled_at = now() - interval '1 second' where id = $1`, [r.data.id]);
+  await waitFor(async () => (await campaignStatus(r.data.id)) === 'completed');
+  assert.deepEqual((await msgs(r.data.id)).map(m => m.status), ['accepted', 'accepted']);
+  assert.equal(sentTo('5521999990201'), 1); assert.equal(sentTo('5521999990202'), 1);
+});
+
+test('agendada com imagem sobe a mídia na criação', opts, async () => {
+  calls.length = 0;
+  const r = await call('/api/campaigns', { cookie: ids.a, body: promo({ scheduleAt: inMin(60) }) });
+  assert.equal(r.status, 201, JSON.stringify(r.data)); assert.equal(r.data.status, 'scheduled');
+  assert.equal(calls.filter(c => c.path.endsWith('/media')).length, 1);
+  assert.equal((await q('select header_media_id from campaigns where id = $1', [r.data.id]))[0].header_media_id, 'MEDIA-1');
+  await call(`/api/campaigns/${r.data.id}/action`, { cookie: ids.a, body: { action: 'cancel' } });
+});
+
+test('reinício do app mantém a agendada como scheduled', opts, async () => {
+  const r = await call('/api/campaigns', { cookie: ids.a, body: simples({ csv: 'telefone,nome\n21999990211,Ana\n', scheduleAt: inMin(30) }) });
+  assert.equal(r.data.status, 'scheduled');
+  await stopServer(); await startServer();
+  await new Promise(res => setTimeout(res, 300));
+  assert.equal(await campaignStatus(r.data.id), 'scheduled');
+  assert.deepEqual((await msgs(r.data.id)).map(m => m.status), ['pending']);
+  await call(`/api/campaigns/${r.data.id}/action`, { cookie: ids.a, body: { action: 'cancel' } });
+});
+
+test('cancelar agendada cancela tudo; pause/resume em agendada → 409', opts, async () => {
+  const r = await call('/api/campaigns', { cookie: ids.a, body: simples({ scheduleAt: inMin(20) }) });
+  for (const action of ['pause', 'resume']) {
+    const x = await call(`/api/campaigns/${r.data.id}/action`, { cookie: ids.a, body: { action } });
+    assert.equal(x.status, 409, action); assert.match(x.data.error, /agendada.*cancelar o agendamento/);
+  }
+  assert.equal(await campaignStatus(r.data.id), 'scheduled');
+  const c = await call(`/api/campaigns/${r.data.id}/action`, { cookie: ids.a, body: { action: 'cancel' } });
+  assert.equal(c.status, 200); assert.equal(c.data.status, 'cancelled'); assert.equal(c.data.cancelled, 2);
+  assert.deepEqual((await msgs(r.data.id)).map(m => m.status), ['cancelled', 'cancelled']);
+  // Mesmo que a hora chegue, cancelada não volta para a fila.
+  await q(`update campaigns set scheduled_at = now() - interval '1 second' where id = $1`, [r.data.id]);
+  await new Promise(res => setTimeout(res, 200));
+  assert.equal(await campaignStatus(r.data.id), 'cancelled');
+});
+
+test('scheduleAt no passado, a menos de 2 min, a mais de 25 dias ou inválido é recusado (criação e preview)', opts, async () => {
+  const before = (await q('select count(*)::int n from campaigns'))[0].n;
+  const cases = [
+    [inMin(-5), 'A data de agendamento já passou.'],
+    [inMin(1), 'Agende com pelo menos 2 minutos de antecedência.'],
+    [inMin(25 * 24 * 60 + 5), 'Agende para no máximo 25 dias à frente.'],
+    ['2030-01-01T10:00', 'Data de agendamento inválida.'],
+    ['amanhã', 'Data de agendamento inválida.'],
+  ];
+  for (const [scheduleAt, error] of cases) {
+    const c = await call('/api/campaigns', { cookie: ids.a, body: simples({ scheduleAt }) });
+    assert.equal(c.status, 400, scheduleAt); assert.equal(c.data.error, error);
+    const p = await call('/api/campaigns/preview', { cookie: ids.a, body: simples({ scheduleAt }) });
+    assert.equal(p.status, 400, scheduleAt); assert.equal(p.data.error, error);
+  }
+  assert.equal((await q('select count(*)::int n from campaigns'))[0].n, before);
+  const ok = await call('/api/campaigns/preview', { cookie: ids.a, body: simples({ scheduleAt: inMin(24 * 24 * 60) }) });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  // Mesmo instante (agora + 10 min) escrito com fuso -03:00.
+  const offset = new Date(Date.now() - 3 * 60 * 60 * 1000 + 10 * 60 * 1000).toISOString().slice(0, 19) + '-03:00';
+  assert.equal((await call('/api/campaigns/preview', { cookie: ids.a, body: simples({ scheduleAt: offset }) })).status, 200, 'aceita fuso com offset');
+});
+
+test('cliente A não vê nem cancela agendada do B (404)', opts, async () => {
+  const r = await call('/api/campaigns', { cookie: ids.b, body: simples({ scheduleAt: inMin(15) }) });
+  assert.equal(r.data.status, 'scheduled');
+  assert.equal((await call('/api/campaigns/' + r.data.id, { cookie: ids.a })).status, 404);
+  for (const action of ['cancel', 'pause', 'resume'])
+    assert.equal((await call(`/api/campaigns/${r.data.id}/action`, { cookie: ids.a, body: { action } })).status, 404, action);
+  assert.ok(!(await call('/api/campaigns', { cookie: ids.a })).data.some(c => c.id === r.data.id));
+  assert.equal(await campaignStatus(r.data.id), 'scheduled');
+  assert.deepEqual((await msgs(r.data.id)).map(m => m.status), ['pending', 'pending']);
+  await call(`/api/campaigns/${r.data.id}/action`, { cookie: ids.b, body: { action: 'cancel' } });
+});
+
 test('logs não têm telefone, valores nem token', opts, async () => {
   for (const s of [TOKEN_ENV, '5521999990001', '21999990001', 'CUPOM10', 'abc123', 'Bia Souza'])
     assert.ok(!logs.includes(s), 'vazou nos logs: ' + s.slice(0, 6));

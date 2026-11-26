@@ -94,4 +94,18 @@ function rowValues(template, mapping, data) {
   return { values };
 }
 
-module.exports = { normalizePhone, parseCSV, templateSlots, checkMapping, rowValues, cleanParam };
+// Agendamento: ISO 8601 com fuso, de 2 minutos a 25 dias à frente (a imagem na Meta vale 30 dias).
+const SCHEDULE_MIN_MS = 2 * 60 * 1000;
+const SCHEDULE_MAX_MS = 25 * 24 * 60 * 60 * 1000;
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+function checkSchedule(value, now = Date.now()) {
+  if (value == null || value === '') return { at: null };
+  const ms = typeof value === 'string' && ISO_WITH_ZONE.test(value) ? Date.parse(value) : NaN;
+  if (Number.isNaN(ms)) return { error: 'Data de agendamento inválida.' };
+  if (ms <= now) return { error: 'A data de agendamento já passou.' };
+  if (ms - now < SCHEDULE_MIN_MS) return { error: 'Agende com pelo menos 2 minutos de antecedência.' };
+  if (ms - now > SCHEDULE_MAX_MS) return { error: 'Agende para no máximo 25 dias à frente.' };
+  return { at: new Date(ms) };
+}
+
+module.exports = { normalizePhone, parseCSV, templateSlots, checkMapping, rowValues, cleanParam, checkSchedule };
