@@ -241,7 +241,7 @@ test('conexão: só phone_id e waba_id; campo token é ignorado e nunca volta', 
 
 test('conexão: phone_id já usado por outro cliente dá erro', opts, async () => {
   const r = await call(`/api/admin/tenants/${ids.B}/connection`, { cookie: ids.admin, body: { phoneId: '111', wabaId: '555' } });
-  assert.equal(r.status, 409); assert.equal(r.data.error, 'Este Phone number ID já está conectado a outro cliente.');
+  assert.equal(r.status, 409); assert.equal(r.data.error, `Este Phone number ID já está conectado ao cliente Cliente A (#${ids.A}). Remova a conexão de lá antes.`);
   assert.equal((await pg.query('select count(*)::int n from connections where tenant_id = $1', [ids.B])).rows[0].n, 0);
 });
 
@@ -364,4 +364,94 @@ test('limite de tentativas vale no login do admin e para ADMIN_EMAIL no login do
   // 1 tentativa já contou no primeiro teste (ADMIN_EMAIL no login do cliente): faltam 9.
   for (let i = 2; i <= 10; i++) assert.equal((await login(ADMIN.email, ADMIN.password)).status, 401, 'cliente ' + i);
   assert.equal((await login(ADMIN.email, ADMIN.password)).status, 429);
+});
+
+// ---------- Fatia 6.2: remover conexão e excluir cliente ----------
+const countRows = async tenant => {
+  const n = async sql => (await pg.query(sql, [tenant])).rows[0].n;
+  return {
+    users: await n('select count(*)::int n from users where tenant_id = $1'),
+    sessions: await n('select count(*)::int n from sessions s join users u on u.id = s.user_id where u.tenant_id = $1'),
+    campaigns: await n('select count(*)::int n from campaigns where tenant_id = $1'),
+    messages: await n('select count(*)::int n from messages where tenant_id = $1'),
+    optouts: await n('select count(*)::int n from optouts where tenant_id = $1'),
+    inbound: await n('select count(*)::int n from inbound_messages where tenant_id = $1'),
+    connections: await n('select count(*)::int n from connections where tenant_id = $1'),
+    tenants: await n('select count(*)::int n from tenants where id = $1'),
+  };
+};
+// Campanha direto no banco. Mensagem 'processing' deixa a fila quieta (não pega nem conclui).
+async function seedCampaign(tenant, status, msgStatus, extra = '') {
+  const c = (await pg.query(`insert into campaigns (tenant_id, request_key, name, mode, template_name, language, phone_id, status, scheduled_at)
+    values ($1, $2, $3, 'real', 'simples', 'pt_BR', '7001', $3, ${extra || 'null'}) returning id`, [tenant, 'rk62-' + tenant + '-' + status, status])).rows[0].id;
+  await pg.query(`insert into messages (campaign_id, tenant_id, phone, data, status) values ($1, $2, '5521977770001', '{}', $3)`, [c, tenant, msgStatus]);
+  return c;
+}
+
+test('6.2: preparação de dois clientes (C com conexão 7001, D sem conexão)', opts, async () => {
+  const adm = ids.admin;
+  ids.C = (await call('/api/admin/tenants', { cookie: adm, body: { name: 'Loja C' } })).data.id;
+  ids.D = (await call('/api/admin/tenants', { cookie: adm, body: { name: 'Loja D' } })).data.id;
+  for (const [t, e] of [[ids.C, 'c@c.com'], [ids.D, 'd@d.com']])
+    assert.equal((await call('/api/admin/users', { cookie: adm, body: { tenantId: t, email: e, password: 'senha-teste-1' } })).status, 201);
+  assert.equal((await call(`/api/admin/tenants/${ids.C}/connection`, { cookie: adm, body: { phoneId: '7001', wabaId: '8001' } })).status, 200);
+  ids.c = (await login('c@c.com', 'senha-teste-1')).cookie; ids.d = (await login('d@d.com', 'senha-teste-1')).cookie;
+  ids.cRunning = await seedCampaign(ids.C, 'running', 'processing');
+  ids.cScheduled = await seedCampaign(ids.C, 'scheduled', 'pending', "now() + interval '1 day'");
+  ids.cDone = await seedCampaign(ids.C, 'completed', 'accepted');
+  for (const t of [ids.C, ids.D]) {
+    await pg.query(`insert into optouts (tenant_id, phone, source) values ($1, '5521966660001', 'whatsapp')`, [t]);
+    await pg.query(`insert into inbound_messages (meta_id, tenant_id, phone, text) values ($1, $2, '5521966660001', 'oi')`, ['wamid.in62-' + t, t]);
+  }
+  await seedCampaign(ids.D, 'completed', 'accepted');
+});
+
+test('6.2: cliente (não admin) nas rotas novas → 401', opts, async () => {
+  assert.equal((await call(`/api/admin/tenants/${ids.C}/connection`, { cookie: ids.c, method: 'DELETE', body: {} })).status, 401);
+  assert.equal((await call(`/api/admin/tenants/${ids.C}`, { cookie: ids.c, method: 'DELETE', body: { confirmName: 'Loja C' } })).status, 401);
+  assert.equal((await call(`/api/admin/tenants/${ids.C}`, { method: 'DELETE', body: { confirmName: 'Loja C' } })).status, 401);
+  assert.equal((await countRows(ids.C)).connections, 1);
+  assert.equal((await countRows(ids.C)).tenants, 1);
+});
+
+test('6.2: phone_id em uso por outro cliente → 409 com o nome do dono', opts, async () => {
+  const r = await call(`/api/admin/tenants/${ids.D}/connection`, { cookie: ids.admin, body: { phoneId: '7001', wabaId: '8002' } });
+  assert.equal(r.status, 409);
+  assert.equal(r.data.error, `Este Phone number ID já está conectado ao cliente Loja C (#${ids.C}). Remova a conexão de lá antes.`);
+});
+
+test('6.2: remover conexão apaga a linha, pausa running/scheduled e mantém o histórico; phone_id fica livre', opts, async () => {
+  const before = await countRows(ids.C);
+  assert.equal((await call('/api/admin/tenants/999999/connection', { cookie: ids.admin, method: 'DELETE', body: {} })).status, 404);
+  const r = await call(`/api/admin/tenants/${ids.C}/connection`, { cookie: ids.admin, method: 'DELETE', body: {} });
+  assert.equal(r.status, 200); assert.equal(r.data.pausedCampaigns, 2);
+  const after = await countRows(ids.C);
+  assert.equal(after.connections, 0);
+  assert.deepEqual({ ...after, connections: 1 }, before, 'campanhas, mensagens e o resto continuam');
+  const st = async id => (await pg.query('select status from campaigns where id = $1', [id])).rows[0].status;
+  assert.equal(await st(ids.cRunning), 'paused'); assert.equal(await st(ids.cScheduled), 'paused'); assert.equal(await st(ids.cDone), 'completed');
+  assert.equal((await call(`/api/admin/tenants/${ids.C}/connection`, { cookie: ids.admin })).data, null);
+  assert.equal((await call('/api/templates', { cookie: ids.c })).status, 409, 'cliente fica sem conexão');
+  const reuse = await call(`/api/admin/tenants/${ids.D}/connection`, { cookie: ids.admin, body: { phoneId: '7001', wabaId: '8001' } });
+  assert.equal(reuse.status, 200); assert.equal(reuse.data.phoneId, '7001');
+});
+
+test('6.2: excluir cliente exige o nome; com o nome certo apaga tudo dele e só dele', opts, async () => {
+  const beforeC = await countRows(ids.C), beforeD = await countRows(ids.D);
+  assert.ok(beforeC.users && beforeC.sessions && beforeC.campaigns && beforeC.messages && beforeC.optouts && beforeC.inbound);
+  for (const confirmName of [undefined, '', 'Loja', 'Loja D']) {
+    const r = await call(`/api/admin/tenants/${ids.C}`, { cookie: ids.admin, method: 'DELETE', body: { confirmName } });
+    assert.equal(r.status, 400, String(confirmName)); assert.equal(r.data.error, 'Digite o nome do cliente para confirmar.');
+  }
+  assert.deepEqual(await countRows(ids.C), beforeC, 'nada apagado com nome errado');
+  assert.equal((await call('/api/me', { cookie: ids.c })).status, 200);
+
+  const ok = await call(`/api/admin/tenants/${ids.C}`, { cookie: ids.admin, method: 'DELETE', body: { confirmName: '  loja C ' } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await countRows(ids.C), { users: 0, sessions: 0, campaigns: 0, messages: 0, optouts: 0, inbound: 0, connections: 0, tenants: 0 });
+  assert.deepEqual(await countRows(ids.D), beforeD, 'outro cliente intacto');
+  assert.equal((await call('/api/me', { cookie: ids.c })).status, 401, 'sessão do usuário excluído deixa de valer');
+  assert.equal((await call('/api/me', { cookie: ids.d })).status, 200);
+  assert.ok(!(await call('/api/admin/tenants', { cookie: ids.admin })).data.some(t => t.id === ids.C));
+  assert.equal((await call(`/api/admin/tenants/${ids.C}`, { cookie: ids.admin, method: 'DELETE', body: { confirmName: 'Loja C' } })).status, 404);
 });

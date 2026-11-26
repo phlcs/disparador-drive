@@ -3,8 +3,8 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let tenants = [], current = null;
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => $('#toast').hidden = true, 4500); }
-async function api(url, body) {
-  const res = await fetch('/api/' + url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function api(url, body, method = 'POST') {
+  const res = await fetch('/api/' + url, body === undefined ? {} : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (res.status === 401) { location.href = '/admin/login'; throw new Error('Sessão expirada.'); }
   const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Não foi possível concluir.'); return data;
 }
@@ -17,7 +17,7 @@ async function loadUsers(id) {
   current = tenants.find(t => String(t.id) === String(id));
   if (!current) { $('#tenant-detail').hidden = true; return; }
   const users = await api(`admin/tenants/${id}/users`);
-  $('#tenant-title').textContent = current.name; $('#tenant-detail').hidden = false;
+  $('#tenant-title').textContent = current.name; $('#tenant-detail').hidden = false; $('#delete-form').reset();
   await loadConnection(id);
   $('#user-list').innerHTML = users.length ? `<table><thead><tr><th>E-mail</th><th>Status</th><th>Ações</th></tr></thead><tbody>${users.map(u => `<tr><td>${esc(u.email)}</td><td>${status(u.active)}</td><td><button class="text-button" data-password="${esc(u.id)}">Redefinir senha</button> <button class="text-button ${u.active ? 'danger' : ''}" data-user-active="${esc(u.id)}" data-value="${u.active ? 0 : 1}">${u.active ? 'Desativar' : 'Ativar'}</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty"><strong>Nenhum usuário neste cliente</strong></div>';
 }
@@ -25,6 +25,7 @@ function showConnection(c) {
   const f = $('#connection-form');
   f.phoneId.value = c?.phoneId || ''; f.wabaId.value = c?.wabaId || '';
   $('#connection-status').textContent = c ? 'Conexão configurada.' : 'Sem conexão configurada.';
+  $('#connection-remove').hidden = !c;
 }
 async function loadConnection(id) {
   showConnection(await api(`admin/tenants/${id}/connection`));
@@ -53,6 +54,12 @@ document.addEventListener('click', async e => {
     if (el.id === 'connection-templates') {
       $('#admin-templates').innerHTML = templatesTable(await api(`admin/tenants/${current.id}/templates`)); $('#admin-templates').hidden = false;
     }
+    if (el.id === 'connection-remove') {
+      if (!confirm(`Remover a conexão de ${current.name}? Campanhas em andamento ou agendadas serão pausadas.`)) return;
+      await api(`admin/tenants/${current.id}/connection`, {}, 'DELETE');
+      showConnection(null); $('#connection-result').textContent = ''; $('#admin-templates').hidden = true;
+      await loadTenants(); toast('Conexão removida.');
+    }
     if (el.dataset.users) { await loadUsers(el.dataset.users); $('#tenant-detail').scrollIntoView({ behavior: 'smooth' }); }
     if (el.dataset.tenantActive) { await api(`admin/tenants/${el.dataset.tenantActive}/active`, { active: el.dataset.value === '1' }); await loadTenants(); if (current) await loadUsers(current.id); }
     if (el.dataset.userActive) { await api(`admin/users/${el.dataset.userActive}/active`, { active: el.dataset.value === '1' }); await loadUsers(current.id); }
@@ -76,5 +83,13 @@ $('#connection-form').addEventListener('submit', async e => {
 $('#user-form').addEventListener('submit', async e => {
   e.preventDefault();
   try { await api('admin/users', { ...Object.fromEntries(new FormData(e.target)), tenantId: current.id }); e.target.reset(); await loadTenants(); await loadUsers(current.id); toast('Usuário criado.'); } catch (err) { toast(err.message); }
+});
+$('#delete-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await api(`admin/tenants/${current.id}`, { confirmName: e.target.confirmName.value }, 'DELETE');
+    current = null; $('#tenant-detail').hidden = true; e.target.reset();
+    await loadTenants(); window.scrollTo({ top: 0, behavior: 'smooth' }); toast('Cliente excluído.');
+  } catch (err) { toast(err.message); }
 });
 loadTenants().catch(err => toast(err.message));
