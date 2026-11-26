@@ -383,11 +383,64 @@ admin.post('/tenants/:id/connection', wrap(async (req, res) => {
       [req.params.id, phoneId, wabaId]
     );
   } catch (err) {
-    if (err.code === '23505') return bad(res, 'Este Phone number ID já está conectado a outro cliente.', 409);
+    if (err.code === '23505') {
+      const owner = (await pool.query('select t.id, t.name from connections c join tenants t on t.id = c.tenant_id where c.phone_id = $1', [phoneId])).rows[0];
+      return bad(res, owner ? `Este Phone number ID já está conectado ao cliente ${owner.name} (#${owner.id}). Remova a conexão de lá antes.` : 'Este Phone number ID já está conectado a outro cliente.', 409);
+    }
     throw err;
   }
   templateCache.delete(String(req.params.id));
   res.json(await getConnection(req.params.id));
+}));
+
+// Executa fn(client) numa transação.
+async function inTransaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    const out = await fn(client);
+    await client.query('commit');
+    return out;
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// Remove a conexão: campanhas em andamento ou agendadas pausam; histórico fica.
+admin.delete('/tenants/:id/connection', wrap(async (req, res) => {
+  if (!(await tenantExists(req.params.id))) return bad(res, 'Cliente não encontrado.', 404);
+  const paused = await inTransaction(async client => {
+    await client.query('delete from connections where tenant_id = $1', [req.params.id]);
+    const r = await client.query(`update campaigns set status = 'paused' where tenant_id = $1 and status in ('running', 'scheduled')`, [req.params.id]);
+    return r.rowCount;
+  });
+  templateCache.delete(String(req.params.id));
+  res.json({ ok: true, pausedCampaigns: paused });
+}));
+
+// Exclui o cliente e tudo dele. Exige digitar o nome.
+admin.delete('/tenants/:id', wrap(async (req, res) => {
+  if (!isId(req.params.id)) return bad(res, 'Cliente não encontrado.', 404);
+  const t = (await pool.query('select id, name from tenants where id = $1', [req.params.id])).rows[0];
+  if (!t) return bad(res, 'Cliente não encontrado.', 404);
+  const typed = String(req.body?.confirmName ?? '').trim().toLowerCase();
+  if (!typed || typed !== t.name.trim().toLowerCase()) return bad(res, 'Digite o nome do cliente para confirmar.');
+  await inTransaction(async client => {
+    await client.query('select id from tenants where id = $1 for update', [t.id]);
+    await client.query('delete from sessions where user_id in (select id from users where tenant_id = $1)', [t.id]);
+    await client.query('delete from messages where tenant_id = $1', [t.id]);
+    await client.query('delete from campaigns where tenant_id = $1', [t.id]);
+    await client.query('delete from inbound_messages where tenant_id = $1', [t.id]);
+    await client.query('delete from optouts where tenant_id = $1', [t.id]);
+    await client.query('delete from connections where tenant_id = $1', [t.id]);
+    await client.query('delete from users where tenant_id = $1', [t.id]);
+    await client.query('delete from tenants where id = $1', [t.id]);
+  });
+  templateCache.delete(String(t.id));
+  res.json({ ok: true });
 }));
 
 admin.post('/tenants/:id/connection/test', wrap(async (req, res) => {
